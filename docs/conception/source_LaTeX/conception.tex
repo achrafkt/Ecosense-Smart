@@ -1,0 +1,224 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{textcomp}
+\usepackage{mathptmx}
+\usepackage[scaled=0.9]{helvet}
+\usepackage[a4paper,left=2.1cm,right=2.1cm,top=2.4cm,bottom=2.3cm,headsep=0.6cm]{geometry}
+\usepackage{graphicx,booktabs,array,xcolor}
+\usepackage[font=footnotesize,labelfont={bf,sf},labelsep=endash,skip=4pt]{caption}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{placeins}
+\usepackage{tcolorbox}
+\usepackage{tabularx}
+\usepackage{amsmath}
+
+\definecolor{eco}{RGB}{0,125,55}
+\renewcommand{\figurename}{Figure}
+\renewcommand{\tablename}{Tableau}
+\setlength{\parindent}{1.2em}
+\frenchspacing
+\emergencystretch=1em
+
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{0pt}{2.2ex plus .5ex}{1.2ex}{\normalfont\large\sffamily\bfseries\color{eco}}}
+\renewcommand\subsection{\@startsection{subsection}{2}{0pt}{1.6ex plus .4ex}{1ex}{\normalfont\normalsize\sffamily\bfseries}}
+\renewcommand\thesection{\arabic{section}.}
+\renewcommand\thesubsection{\arabic{section}.\arabic{subsection}.}
+\renewcommand\@seccntformat[1]{\csname the#1\endcsname\ }
+\makeatother
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\sffamily\scriptsize\color{eco}EcoSense Smart --- Rapport de conception}
+\fancyhead[R]{\sffamily\scriptsize Nouamane AABI, Achraf KARATI}
+\fancyfoot[C]{\sffamily\footnotesize\thepage}
+\fancypagestyle{first}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}\fancyfoot[C]{\sffamily\footnotesize\thepage}}
+
+\newcommand{\api}[1]{\textsf{\small #1}}
+
+\begin{document}
+\thispagestyle{first}
+
+\noindent
+\begin{minipage}[c]{0.5\textwidth}
+\includegraphics[height=1.75cm]{img/logo_emsi.png}
+\end{minipage}%
+\begin{minipage}[c]{0.5\textwidth}
+\raggedleft\includegraphics[height=1.4cm]{img/logo_projet.png}
+\end{minipage}
+
+\vspace{22pt}
+\noindent{\sffamily\bfseries\fontsize{20}{24}\selectfont EcoSense Smart\par}
+\vspace{3pt}
+\noindent{\sffamily\fontsize{14}{18}\selectfont Rapport de conception de la plateforme :\\ besoins, architecture microservices, modèle de données et déploiement\par}
+
+\vspace{10pt}
+\noindent{\sffamily\normalsize Nouamane AABI \quad et \quad Achraf KARATI}
+
+\vspace{14pt}
+\begin{tcolorbox}[colback=eco!5, colframe=eco, boxrule=0pt, leftrule=3pt, arc=0pt, left=8pt, right=8pt, top=6pt, bottom=6pt]
+{\sffamily\bfseries\small\color{eco} Résumé}\par\vspace{3pt}
+{\footnotesize
+Ce rapport décrit la conception de la plateforme EcoSense Smart, qui importe des mesures environnementales multi-capteurs, en prévoit l'évolution à 1, 3, 6, 12 et 24~h et déclenche des alertes lorsque les mesures s'écartent anormalement des prévisions ou dépassent des seuils. La plateforme est découpée en quatre microservices : trois services Spring Boot (\api{observation-service}, \api{prediction-service}, \api{environment-alert-service}) et un service d'inférence Python/FastAPI (\api{ai-inference}) qui sert le GRU retenu à l'étape~1 et le Transformer compact en second modèle. Chaque service possède sa propre base et communique par contrats REST ; l'ensemble est déployé par Docker Compose. Le rapport présente les besoins et les cas d'utilisation, l'architecture des composants, le modèle de données, trois scénarios dynamiques, les contrats d'API et le déploiement.
+\par}
+\vspace{5pt}
+{\sffamily\scriptsize\color{black!70}\textbf{Mots-clés}~: microservices \textbullet{} Spring Boot \textbullet{} FastAPI \textbullet{} UML \textbullet{} REST \textbullet{} Docker Compose \textbullet{} détection d'anomalies}
+\end{tcolorbox}
+
+\section{Introduction}
+
+L'étape~1 du projet a comparé quatre modèles de prévision sur Jena Climate et retenu le GRU (RMSE normalisé de 0,490 sur le test, 279~Ko, 2,2~ms par prévision), avec le Transformer compact comme second modèle. Il reste à concevoir la plateforme qui exploite ces modèles : elle doit recevoir des mesures, les contrôler, produire des prévisions à la demande, les archiver et signaler les valeurs atypiques à un opérateur. Ce rapport fixe les choix de conception avant la réalisation : les acteurs et leurs besoins, le découpage en services et leurs responsabilités, les données manipulées par chacun, les échanges entre services pour les scénarios principaux, les contrats REST et l'environnement d'exécution. La modélisation suit UML~2 : cas d'utilisation, classes, séquences, composants et déploiement.
+
+\section{Analyse des besoins}
+
+\subsection{Acteurs}
+
+Trois acteurs interagissent avec la plateforme. L'\textbf{opérateur} surveille les capteurs : il consulte les mesures et leurs tendances, demande des prévisions, suit l'historique et traite les alertes. L'\textbf{administrateur} est un opérateur qui dispose en plus des droits d'import et de configuration des règles d'alerte ; la relation de généralisation de la figure~\ref{fig:uc} traduit cet héritage de droits. La \textbf{source de données}, acteur secondaire, représente les capteurs ou les fichiers CSV qui alimentent la plateforme ; dans le prototype, ce sont les mesures horaires de la période de test de Jena Climate.
+
+\subsection{Besoins fonctionnels}
+
+L'import de mesures inclut systématiquement leur validation, qui rejette les valeurs hors des plages physiques (humidité hors de 0--100\,\%, pression hors de 900--1\,060~mbar) et les lignes incomplètes, et inclut la détection d'anomalies : chaque mesure valide est évaluée par les règles d'alerte dès son arrivée. L'opérateur peut demander une prévision multivariée en choisissant le modèle (GRU ou Transformer), consulter les prévisions archivées, consulter les alertes ouvertes et les acquitter, ce dernier cas étendant la consultation. L'administrateur configure les règles et leurs seuils. La figure~\ref{fig:uc} synthétise ces cas d'utilisation.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{img/cas_utilisation.png}
+\caption{Diagramme de cas d'utilisation de la plateforme EcoSense Smart.}
+\label{fig:uc}
+\end{figure}
+
+\subsection{Besoins non fonctionnels}
+
+La prévision doit être rendue en un temps compatible avec un appel interactif : l'inférence seule prend 2,2~ms pour le GRU, ce qui laisse l'essentiel du budget au réseau et à l'accès aux données. Chaque service doit pouvoir évoluer, être redéployé et tomber en panne indépendamment des autres, ce qui impose une base de données par service et des échanges exclusivement par API. Le modèle de prévision doit pouvoir être remplacé sans modifier les services Java : c'est le rôle du service d'inférence et du fichier \api{preprocessing.json}, qui portent toute la logique de prétraitement. Enfin, la plateforme entière doit démarrer par une seule commande (\api{docker compose up}) pour la démonstration et l'évaluation.
+
+\FloatBarrier
+\section{Architecture}
+
+\subsection{Découpage en microservices}
+
+Le découpage suit les responsabilités métier imposées par l'énoncé (figure~\ref{fig:comp}). \api{observation-service} est la porte d'entrée des données : il importe les fichiers, valide chaque mesure, la persiste et expose les séries par capteur. \api{prediction-service} orchestre la prévision : il récupère la fenêtre des 72 dernières heures auprès d'\api{observation-service}, appelle le service d'inférence avec le modèle demandé et archive les 20 valeurs prévues avec la latence mesurée. \api{environment-alert-service} applique les règles d'alerte à chaque nouvelle mesure, en consultant les prévisions archivées, et historise les alertes. \api{ai-inference}, seul service Python, charge au démarrage \api{gru.keras}, \api{transformer.keras} et \api{preprocessing.json} et expose une unique route de prévision. Ce choix isole TensorFlow dans un conteneur dédié et garde les services Spring Boot indépendants du framework d'apprentissage.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.66\textwidth]{img/composants.png}
+\caption{Diagramme de composants : quatre microservices, une base par service et les artefacts chargés au démarrage.}
+\label{fig:comp}
+\end{figure}
+
+\subsection{Communication entre services}
+
+Tous les échanges passent par des API REST en JSON. Les appels de \api{prediction-service} vers \api{observation-service} et \api{ai-inference} sont synchrones, car la prévision ne peut être rendue sans eux. La notification d'\api{environment-alert-service} par \api{observation-service} est asynchrone du point de vue de l'import (flèche ouverte dans la figure~\ref{fig:seqimp}) : une erreur d'évaluation ne doit pas faire échouer l'import d'une mesure valide. Le tableau de bord interroge directement les trois services Spring Boot ; une passerelle d'API pourra être ajoutée sans changer les contrats.
+
+\FloatBarrier
+\section{Modèle de données}
+
+La figure~\ref{fig:class} présente les classes persistantes, regroupées par service. Dans \api{observation-service}, un \textsf{Capteur} produit des \textsf{Observation}, chacune portant les dix mesures physiques utilisées par les modèles (pression, température, humidité, pressions de vapeur, humidité spécifique, densité de l'air, vitesse du vent et ses composantes) et un indicateur de validité ; un \textsf{ImportBatch} garde le bilan de chaque import. Dans \api{prediction-service}, une \textsf{Prevision} compose exactement 20 \textsf{ValeurPrevue} (4 variables $\times$ 5 horizons) et mémorise le modèle utilisé et la latence. Dans \api{environment-alert-service}, une \textsf{RegleAlerte} de type plage physique, dépassement de seuil ou écart à la prévision déclenche des \textsf{Alerte} dont le statut passe d'ouverte à acquittée.
+
+Les liens entre services sont des références par identifiant (\textsf{capteurId}, \textsf{observationId}, \textsf{previsionId}) et non des clés étrangères : chaque base reste la propriété exclusive de son service, conformément au principe \emph{database per service}. L'énumération \textsf{Variable} est partagée sous forme de contrat, chaque service en possédant sa propre copie.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{img/classes.png}
+\caption{Diagramme de classes, par microservice.}
+\label{fig:class}
+\end{figure}
+
+\FloatBarrier
+\section{Comportement dynamique}
+
+\subsection{Import des mesures}
+
+L'opérateur dépose un fichier CSV que le tableau de bord transmet à \api{observation-service} (figure~\ref{fig:seqimp}). Chaque ligne est contrôlée : une mesure valide est enregistrée puis soumise à \api{environment-alert-service}, une mesure invalide est rejetée et journalisée. Le service enregistre enfin le bilan de l'import et renvoie le nombre de lignes acceptées et rejetées.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.80\textwidth]{img/seq_import.png}
+\caption{Séquence d'import et de validation des mesures.}
+\label{fig:seqimp}
+\end{figure}
+
+\subsection{Demande de prévision}
+
+\api{prediction-service} récupère les 72 dernières mesures horaires du capteur, puis appelle \api{ai-inference} avec le modèle choisi (figure~\ref{fig:seqprev}). Le service d'inférence reconstruit les variables calendaires, normalise la fenêtre avec les statistiques d'entraînement, exécute le modèle, reconvertit l'écart prédit en unités physiques et renvoie les 20 valeurs avec la latence. La prévision est archivée avant d'être renvoyée au tableau de bord. Le prétraitement est entièrement côté Python, ce qui garantit qu'il reste identique à celui de l'entraînement.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{img/seq_prevision.png}
+\caption{Séquence de demande de prévision multivariée.}
+\label{fig:seqprev}
+\end{figure}
+
+\subsection{Détection d'anomalie}
+
+À chaque mesure reçue, \api{environment-alert-service} applique trois familles de règles (figure~\ref{fig:seqdet}). Les deux premières sont immédiates : valeur hors de la plage physique, puis dépassement d'un seuil fixe (par exemple une température supérieure à 35~\textdegree C ou un vent supérieur à 15~m/s). La troisième compare la mesure aux prévisions émises pour le même instant à chaque horizon $h$ : une alerte d'écart est créée lorsque
+\[
+|y_{\text{mesuré}} - \hat{y}_{h}| > k \cdot \mathrm{RMSE}(\text{variable}, h), \qquad k = 3,
+\]
+où la RMSE est celle du modèle sur le test de l'étape~1. Ce seuil dépendant de l'horizon découle directement de l'analyse des erreurs : la dispersion des résidus croît fortement entre 1 et 24~h, si bien qu'un seuil unique serait trop sévère à long terme et trop laxiste à court terme. Pour le GRU, le seuil sur la température vaut ainsi 1,55~\textdegree C à 1~h et 8,19~\textdegree C à 24~h. Les seuils sont lus dans \api{alert\_thresholds.json} et modifiables par l'administrateur.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{img/seq_detection.png}
+\caption{Séquence de détection d'anomalie par écart à la prévision.}
+\label{fig:seqdet}
+\end{figure}
+
+\FloatBarrier
+\section{Contrats REST}
+
+Le tableau~\ref{tab:api} récapitule les routes. Les quatre premières sont imposées par l'énoncé ; les autres complètent les besoins identifiés.
+
+\begin{table}[!htbp]
+\centering
+\caption{Contrats REST de la plateforme.}
+\label{tab:api}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l X X@{}}
+\toprule
+Méthode & Route & Entrée & Sortie \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{observation-service (:8081)}} \\
+POST & \api{/api/data/import} & fichier CSV (multipart) & bilan : lignes importées, rejetées \\
+GET & \api{/api/observations/\{id\}} & identifiant & observation \\
+GET & \api{/api/observations} & \api{capteurId}, \api{heures} & série horaire ordonnée \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{prediction-service (:8082)}} \\
+POST & \api{/api/predictions} & \api{capteurId}, \api{modele} (GRU, TRANSFORMER) & prévision : 4 variables $\times$ 5 horizons, latence \\
+GET & \api{/api/predictions/\{id\}} & identifiant & prévision archivée \\
+GET & \api{/api/predictions} & \api{capteurId}, \api{cible} & prévisions visant un instant \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{environment-alert-service (:8083)}} \\
+POST & \api{/api/alerts/evaluate} & observation & alertes créées \\
+GET & \api{/api/alerts} & \api{statut} & liste des alertes \\
+PUT & \api{/api/alerts/\{id\}/ack} & identifiant & alerte acquittée \\
+GET/PUT & \api{/api/rules} & règles & règles d'alerte \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{ai-inference (:8000)}} \\
+POST & \api{/predict} & \api{modele}, fenêtre 72~h $\times$ 10 mesures, horodatages & 20 valeurs prévues, latence (ms) \\
+GET & \api{/health} & --- & état et modèles chargés \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\FloatBarrier
+\section{Déploiement}
+
+Chaque service est packagé dans son propre conteneur et orchestré par Docker Compose sur un réseau interne \api{ecosense-net} (figure~\ref{fig:deploy}). Les services Spring Boot sont livrés sous forme de JAR exécutables ; \api{ai-inference} embarque FastAPI, TensorFlow et les fichiers de modèles ; une instance PostgreSQL héberge les trois bases logiques. Seul le tableau de bord est exposé au navigateur, les autres ports servant au développement et aux tests. La séparation en conteneurs permet de redémarrer ou de mettre à jour le service d'inférence, par exemple pour changer de modèle, sans interrompre l'import des mesures.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{img/deploiement.png}
+\caption{Diagramme de déploiement sous Docker Compose.}
+\label{fig:deploy}
+\end{figure}
+
+\FloatBarrier
+\section{Conclusion}
+
+La conception retenue découpe EcoSense Smart en quatre microservices aux responsabilités distinctes : collecte et validation, orchestration et archivage des prévisions, alertes, et inférence. Elle isole le modèle d'apprentissage dans un service Python remplaçable, applique le principe d'une base par service et traduit les résultats de l'étape~1 en une règle d'alerte dépendante de l'horizon. Les contrats REST et le déploiement Docker Compose servent de référence à la réalisation, qui devra en particulier mesurer la latence de bout en bout et valider la règle d'alerte sur des anomalies simulées.
+
+\end{document}
