@@ -1,0 +1,13 @@
+{
+  "lignes_10min": 420551,
+  "debut": "2009-01-01 00:10:00",
+  "fin": "2017-01-01 00:00:00",
+  "horodatages_dupliques": 327,
+  "valeurs_sentinelles_-9999": {
+    "wv (m/s)": 18,
+    "max. wv (m/s)": 20
+  },
+  "heures": 70128,
+  "heures_incompletes_avant": 93,
+  "heures_incompletes_apres": 84
+}

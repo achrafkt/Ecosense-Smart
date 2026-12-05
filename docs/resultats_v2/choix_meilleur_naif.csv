@@ -1,0 +1,6 @@
+horizon,T (degC),p (mbar),rh (%),wv (m/s)
+1,persistance,persistance,persistance,persistance
+3,persistance,persistance,persistance,persistance
+6,saisonnière 24 h,persistance,saisonnière 24 h,persistance
+12,saisonnière 24 h,persistance,saisonnière 24 h,saisonnière 24 h
+24,persistance,persistance,persistance,persistance

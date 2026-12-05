@@ -1,0 +1,11 @@
+,manquantes_avant,imputees_causalement,manquantes_apres
+p (mbar),90,6,84
+T (degC),90,6,84
+rh (%),90,6,84
+VPmax (mbar),90,6,84
+VPdef (mbar),90,6,84
+sh (g/kg),90,6,84
+rho (g/m**3),90,6,84
+wv (m/s),93,9,84
+Wx,93,9,84
+Wy,93,9,84
