@@ -1,0 +1,40 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: observation-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/obs_db}
+    username: ${DB_USER:ecosense}
+    password: ${DB_PASSWORD:ecosense}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc.batch_size: 500
+        order_inserts: true
+  servlet:
+    multipart:
+      max-file-size: 30MB
+      max-request-size: 30MB
+
+ecosense:
+  alert-service:
+    url: ${ALERT_SERVICE_URL:http://localhost:8083}
+    enabled: ${ALERT_NOTIFY:true}
+    chunk-size: 500
+  cors:
+    allowed-origins: ${CORS_ORIGINS:*}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
