@@ -12,7 +12,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -31,16 +34,35 @@ public class PredictionService {
     private final AiClient ai;
     private final AlertClient alertes;
     private final int lotMaxHeures;
+    private final TransactionTemplate tx;
+    private final JdbcTemplate jdbc;
 
     public PredictionService(PrevisionRepository previsions, ValeurPrevueRepository valeurs,
                              ObservationClient observations, AiClient ai, AlertClient alertes,
-                             @Value("${ecosense.batch.max-hours:10000}") int lotMaxHeures) {
+                             @Value("${ecosense.batch.max-hours:10000}") int lotMaxHeures,
+                             PlatformTransactionManager txManager, JdbcTemplate jdbc) {
         this.previsions = previsions;
         this.valeurs = valeurs;
         this.observations = observations;
         this.ai = ai;
         this.alertes = alertes;
         this.lotMaxHeures = lotMaxHeures;
+        this.tx = new TransactionTemplate(txManager);
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * Met à jour les statistiques PostgreSQL après un lot : sur des tables tout juste remplies (base neuve),
+     * l'autoanalyze n'est pas encore passé et la lecture des valeurs prévues par le service d'alerte
+     * prend un plan en boucle imbriquée (~110 s au lieu de ~0,1 s). Sans effet bloquant si la base ne le gère pas.
+     */
+    private void analyserTables() {
+        try {
+            jdbc.execute("ANALYZE prevision");
+            jdbc.execute("ANALYZE valeur_prevue");
+        } catch (RuntimeException e) {
+            log.debug("ANALYZE ignoré : {}", e.getMessage());
+        }
     }
 
     /** Une prévision à partir des 72 dernières heures (se terminant à req.fin, ou à la dernière mesure). */
@@ -70,8 +92,9 @@ public class PredictionService {
     /**
      * Calcule une prévision par heure d'émission de [debut, fin] (remplace les prévisions existantes de la période),
      * puis demande au service d'alerte de réévaluer les instants visés à 1 h.
+     * Les prévisions sont enregistrées dans une transaction validée AVANT la réévaluation : le service d'alerte
+     * les relit par HTTP (GET /api/predictions/values) et ne verrait pas des données non commitées.
      */
-    @Transactional
     public BatchResultDto lot(String capteur, ModeleIA modele, LocalDateTime debut, LocalDateTime fin, boolean reevaluer) {
         if (debut.isAfter(fin)) throw new IllegalArgumentException("debut doit précéder fin");
         if (java.time.Duration.between(debut, fin).toHours() > lotMaxHeures) {
@@ -84,8 +107,6 @@ public class PredictionService {
         }
         AiDtos.BatchResponse r = ai.batch(new AiDtos.BatchRequest(modele.code(), serie, debut, fin));
 
-        previsions.deleteValeurs(capteur, modele, debut, fin);
-        previsions.deletePrevisions(capteur, modele, debut, fin);
         Double latModele = r.latencyMs() == null ? null : r.latencyMs().get("model");
         double parPrevision = latModele == null || r.forecastsCount() == 0 ? 0 : latModele / r.forecastsCount();
         List<Prevision> batch = new ArrayList<>(r.forecasts().size());
@@ -94,7 +115,12 @@ public class PredictionService {
             f.predictions().forEach(v -> p.ajouter(Variable.valueOf(v.variableCode()), v.horizonH(), v.targetTime(), v.value()));
             batch.add(p);
         }
-        previsions.saveAll(batch);
+        tx.executeWithoutResult(s -> {
+            previsions.deleteValeurs(capteur, modele, debut, fin);
+            previsions.deletePrevisions(capteur, modele, debut, fin);
+            previsions.saveAll(batch);
+        });
+        analyserTables();
         double totalMs = (System.nanoTime() - t0) / 1e6;
         log.info("Lot {} {} [{} ; {}] : {} prévisions, {} fenêtres ignorées, {} ms", capteur, modele, debut, fin,
                 r.forecastsCount(), r.skipped(), Math.round(totalMs));

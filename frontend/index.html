@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EcoSense Smart — Tableau de bord</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">◆</span>
+    <div><h1>EcoSense Smart</h1><p>Analyse intelligente de mesures environnementales</p></div>
+  </div>
+  <div class="status" id="status"></div>
+</header>
+
+<nav>
+  <button class="tab active" data-tab="mesures">Mesures</button>
+  <button class="tab" data-tab="previsions">Prévisions</button>
+  <button class="tab" data-tab="alertes">Alertes <span id="badge" class="badge"></span></button>
+  <button class="tab" data-tab="regles">Règles</button>
+</nav>
+
+<main>
+  <!-- MESURES -->
+  <section id="mesures" class="panel active">
+    <div class="row">
+      <div class="card grow">
+        <h2>Importer des mesures</h2>
+        <form id="importForm" class="inline">
+          <input type="file" id="csvFile" accept=".csv" required>
+          <input type="text" id="capteur" value="JENA-01" title="Code capteur">
+          <button type="submit">Importer</button>
+        </form>
+        <div id="importResult" class="result"></div>
+      </div>
+      <div class="card">
+        <h2>Période affichée</h2>
+        <div class="inline">
+          <select id="hours">
+            <option value="72">72 h</option>
+            <option value="168" selected>7 jours</option>
+            <option value="720">30 jours</option>
+          </select>
+          <input type="datetime-local" id="endTime" title="Fin (vide = dernière mesure)">
+          <button id="refresh">Afficher</button>
+        </div>
+      </div>
+    </div>
+    <div class="grid4">
+      <div class="card"><h3>Température (°C)</h3><canvas id="c_T"></canvas></div>
+      <div class="card"><h3>Pression (mbar)</h3><canvas id="c_p"></canvas></div>
+      <div class="card"><h3>Humidité relative (%)</h3><canvas id="c_rh"></canvas></div>
+      <div class="card"><h3>Vitesse du vent (m/s)</h3><canvas id="c_wv"></canvas></div>
+    </div>
+  </section>
+
+  <!-- PREVISIONS -->
+  <section id="previsions" class="panel">
+    <div class="row">
+      <div class="card grow">
+        <h2>Prévision à partir des 72 dernières heures</h2>
+        <div class="inline">
+          <select id="modele"><option value="GRU">GRU (modèle retenu)</option><option value="TRANSFORMER">Transformer</option></select>
+          <input type="datetime-local" id="predEnd" title="Heure d'émission (vide = dernière mesure)">
+          <button id="predictBtn">Prévoir</button>
+          <button id="compareBtn" class="secondary">Comparer GRU / Transformer</button>
+        </div>
+        <div id="predInfo" class="result"></div>
+      </div>
+      <div class="card">
+        <h2>Calcul en lot (démonstration)</h2>
+        <div class="inline">
+          <input type="datetime-local" id="batchStart" value="2015-10-23T16:00">
+          <input type="datetime-local" id="batchEnd" value="2016-12-31T00:00">
+          <button id="batchBtn">Lancer</button>
+        </div>
+        <p class="hint">Une prévision GRU par heure, puis réévaluation des alertes (1 à 3 min).</p>
+        <div id="batchResult" class="result"></div>
+      </div>
+    </div>
+    <div class="grid4">
+      <div class="card"><h3>Température (°C)</h3><canvas id="f_T"></canvas></div>
+      <div class="card"><h3>Pression (mbar)</h3><canvas id="f_p"></canvas></div>
+      <div class="card"><h3>Humidité relative (%)</h3><canvas id="f_rh"></canvas></div>
+      <div class="card"><h3>Vitesse du vent (m/s)</h3><canvas id="f_wv"></canvas></div>
+    </div>
+    <div class="card"><h2>Valeurs prévues</h2><div id="predTable"></div></div>
+  </section>
+
+  <!-- ALERTES -->
+  <section id="alertes" class="panel">
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <div class="inline spread">
+        <h2>Alertes</h2>
+        <div class="inline">
+          <select id="fStatut"><option value="OUVERTE">Ouvertes</option><option value="ACQUITTEE">Acquittées</option><option value="">Toutes</option></select>
+          <select id="fType"><option value="">Tous types</option><option>ECART_PREVISION</option><option>CAPTEUR_FIGE</option><option>DEPASSEMENT_SEUIL</option><option>PLAGE_PHYSIQUE</option></select>
+          <button id="alertRefresh">Actualiser</button>
+        </div>
+      </div>
+      <div id="alertTable"></div>
+    </div>
+  </section>
+
+  <!-- REGLES -->
+  <section id="regles" class="panel">
+    <div class="card">
+      <div class="inline spread"><h2>Règles d'alerte</h2><button id="reloadRules" class="secondary">Recharger depuis alert_thresholds.json</button></div>
+      <div id="rulesTable"></div>
+    </div>
+  </section>
+</main>
+
+<footer>EcoSense Smart · Nouamane AABI, Achraf KARATI · EMSI Marrakech</footer>
+<script src="app.js"></script>
+</body>
+</html>

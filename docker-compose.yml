@@ -1,0 +1,87 @@
+# EcoSense Smart - plateforme complète
+# Lancement : docker compose up --build   ->   tableau de bord : http://localhost:3000
+name: ecosense-smart
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ecosense
+      POSTGRES_PASSWORD: ecosense
+      POSTGRES_DB: obs_db
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecosense -d obs_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ai-inference:
+    build: ./ai-inference
+    ports:
+      - "8000:8000"
+
+  observation-service:
+    build: ./observation-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/obs_db
+      DB_USER: ecosense
+      DB_PASSWORD: ecosense
+      ALERT_SERVICE_URL: http://environment-alert-service:8083
+      ALERT_NOTIFY: "true"
+    ports:
+      - "8081:8081"
+
+  prediction-service:
+    build: ./prediction-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-inference:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/pred_db
+      DB_USER: ecosense
+      DB_PASSWORD: ecosense
+      OBSERVATION_SERVICE_URL: http://observation-service:8081
+      AI_INFERENCE_URL: http://ai-inference:8000
+      ALERT_SERVICE_URL: http://environment-alert-service:8083
+      ECOSENSE_BATCH_MAXHOURS: "12000"   # le lot de démonstration couvre ~10 450 h (limite par défaut : 10 000)
+    ports:
+      - "8082:8082"
+
+  environment-alert-service:
+    build: ./environment-alert-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/alert_db
+      DB_USER: ecosense
+      DB_PASSWORD: ecosense
+      OBSERVATION_SERVICE_URL: http://observation-service:8081
+      PREDICTION_SERVICE_URL: http://prediction-service:8082
+      THRESHOLDS_PATH: file:/app/config/alert_thresholds.json
+      ECART_MODE: QUANTILES
+    ports:
+      - "8083:8083"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - observation-service
+      - prediction-service
+      - environment-alert-service
+      - ai-inference
+    ports:
+      - "3000:80"
+
+volumes:
+  pgdata:

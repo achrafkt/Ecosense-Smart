@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-05T18:27:32",
+  "sante": {
+    "observation": "UP",
+    "prediction": "UP",
+    "alertes": "UP",
+    "ai-inference": "UP"
+  },
+  "import": {
+    "http": 201,
+    "duree_s": 13.4,
+    "bilan": {
+      "id": 1,
+      "nomFichier": "jena_test_avec_anomalies.csv",
+      "capteurCode": "JENA-01",
+      "dateImport": "2026-12-05T18:27:33.682944297",
+      "nbLignes": 10520,
+      "nbImportees": 10519,
+      "nbIncompletes": 75,
+      "nbRejetees": 1,
+      "nbDoublons": 0,
+      "erreurs": [
+        "ligne 2502 : hors plage physique : temperature=283.6267"
+      ]
+    }
+  },
+  "lot": {
+    "http": 200,
+    "duree_s": 54.3,
+    "resultat": {
+      "capteurCode": "JENA-01",
+      "modele": "GRU",
+      "debut": "2015-10-23T16:00:00",
+      "fin": "2016-12-31T23:00:00",
+      "fenetres": 10448,
+      "previsions": 10234,
+      "ignorees": 214,
+      "latenceModeleMs": 9636.3,
+      "latenceTotaleMs": 49179.477253,
+      "reevaluationAlertes": {
+        "mesuresEvaluees": 10447,
+        "previsionsDisponibles": 40936,
+        "alertesCreees": 324
+      }
+    }
+  },
+  "detection": {
+    "pics_temperature": "10/10",
+    "pics_humidite": "1/5",
+    "pression_figee": "5/5",
+    "delai_capteur_fige_h": [
+      4,
+      4,
+      4,
+      4,
+      4
+    ],
+    "rejet_kelvin": true,
+    "alertes_total": 329,
+    "alertes_par_type": {
+      "ECART_PREVISION": 324,
+      "CAPTEUR_FIGE": 5
+    },
+    "alertes_hors_anomalies_injectees": 310,
+    "heures_evaluees": 10519,
+    "taux_alertes_hors_injection_pour_1000h": 29.47
+  },
+  "latence_ms": {
+    "appels": 50,
+    "materiel": "CPU (conteneur ai-inference, tensorflow-cpu)",
+    "client_mediane": 952.6,
+    "client_p95": 1221.7,
+    "modele_mediane": 730.69,
+    "modele_p95": 957.96
+  }
+}
