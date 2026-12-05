@@ -1,0 +1,44 @@
+package ma.emsi.ecosense.prediction.config;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class AppConfig implements WebMvcConfigurer {
+
+    @Value("${ecosense.cors.allowed-origins:*}")
+    private String[] allowedOrigins;
+
+    private static RestClient client(String baseUrl, int readTimeoutMs) {
+        SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
+        f.setConnectTimeout(3_000);
+        f.setReadTimeout(readTimeoutMs);
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(f).build();
+    }
+
+    @Bean
+    public RestClient observationRestClient(@Value("${ecosense.observation-service.url}") String url) {
+        return client(url, 60_000);
+    }
+
+    @Bean
+    public RestClient aiRestClient(@Value("${ecosense.ai-inference.url}") String url) {
+        return client(url, 300_000);   // le calcul en lot peut durer
+    }
+
+    @Bean
+    public RestClient alertRestClient(@Value("${ecosense.alert-service.url}") String url) {
+        return client(url, 300_000);
+    }
+
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/**").allowedOrigins(allowedOrigins)
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS");
+    }
+}
