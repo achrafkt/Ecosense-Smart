@@ -1,18 +1,23 @@
-"""EcoSense Smart — chargement des modèles et prévision (pour le service ai-inference).
+"""EcoSense Smart - inference module v2 (used by the ai-inference FastAPI service).
 
-Fichiers attendus dans MODEL_DIR : gru.keras, transformer.keras, preprocessing.json
-Versions : Keras 3 / TensorFlow >= 2.16 (comme Colab).
+Reproduces exactly the preprocessing of notebook v2:
+  - hourly observations, timestamp = END of the hour (mean over (t-1h, t])
+  - wind speed < 0 (e.g. -9999 sensor code) -> missing
+  - causal imputation: forward-fill, at most `max_gap_h` hours, inside the 72-h window
+  - 16 inputs = 10 physical measurements + 6 calendar features
+  - output = standardized deviation from persistence, converted back to physical units
 
-Usage :
-    p = EcoSensePredictor("models", model="gru")      # ou "transformer"
-    p.predict(df)   # df : >= 72 dernières mesures HORAIRES, index = timestamps
-    -> {"T (degC)": {1: 8.4, 3: 9.1, ...}, "p (mbar)": {...}, ...}
+Usage:
+    p = EcoSensePredictor("models", model="gru")       # or "transformer"
+    result = p.predict(df)        # df: >= 72 hourly rows, DatetimeIndex (end of hour)
 
-Colonnes requises dans df (unités physiques, moyennes horaires) :
-    p (mbar), T (degC), rh (%), VPmax (mbar), VPdef (mbar), sh (g/kg),
-    rho (g/m**3), wv (m/s), et soit wd (deg), soit Wx et Wy.
+Expected columns (physical units): p (mbar), T (degC), rh (%), VPmax (mbar),
+VPdef (mbar), sh (g/kg), rho (g/m**3), wv (m/s) and either Wx, Wy or wd (deg).
+Errors (InputError) are raised for: insufficient history, irregular time step,
+values outside physical ranges, missing values that remain after imputation.
 """
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -21,9 +26,14 @@ import keras
 from keras import layers
 
 
+class InputError(ValueError):
+    """Invalid request data (to be mapped to HTTP 422 by the API)."""
+
+
 @keras.saving.register_keras_serializable(package="ecosense")
 class PositionalEmbedding(layers.Layer):
-    """Couche personnalisée du Transformer : doit être définie avant load_model."""
+    """Learned position embedding of the compact Transformer (must exist before load_model)."""
+
     def __init__(self, length, d_model, **kw):
         super().__init__(**kw)
         self.length, self.d_model = length, d_model
@@ -39,62 +49,96 @@ class PositionalEmbedding(layers.Layer):
         return {**super().get_config(), "length": self.length, "d_model": self.d_model}
 
 
+def calendar_features(index):
+    h = index.hour.values
+    dow = index.dayofweek.values
+    doy = index.dayofyear.values
+    out = {}
+    for name, period, val in [("day", 24, h), ("week", 168, dow * 24 + h), ("year", 365.25, doy)]:
+        out[f"{name}_sin"] = np.sin(2 * np.pi * val / period)
+        out[f"{name}_cos"] = np.cos(2 * np.pi * val / period)
+    return pd.DataFrame(out, index=index)
+
+
 class EcoSensePredictor:
     def __init__(self, model_dir=".", model="gru"):
         model_dir = Path(model_dir)
         cfg = json.loads((model_dir / "preprocessing.json").read_text(encoding="utf-8"))
+        self.cfg = cfg
         self.window, self.horizons = cfg["window"], cfg["horizons"]
-        self.inputs, self.targets = cfg["inputs"], cfg["targets"]
+        self.inputs, self.physical = cfg["inputs"], cfg["physical_inputs"]
+        self.targets = cfg["targets"]
         self.mean = np.array([cfg["mean"][c] for c in self.inputs], dtype="float32")
         self.std = np.array([cfg["std"][c] for c in self.inputs], dtype="float32")
-        self.delta_std = np.array(cfg["delta_std"], dtype="float32")        # (n_horizons, n_targets)
+        self.delta_std = np.array(cfg["delta_std"], dtype="float32")          # (n_horizons, n_targets)
         self.tgt_idx = [self.inputs.index(c) for c in self.targets]
-        self.model = keras.models.load_model(model_dir / f"{model}.keras")
+        self.max_gap = cfg["imputation"]["max_gap_h"]
+        self.ranges = cfg["physical_ranges"]
+        if model not in cfg["models"]:
+            raise ValueError(f"unknown model {model!r}, expected one of {list(cfg['models'])}")
         self.model_name = model
+        self.model = keras.models.load_model(model_dir / cfg["models"][model])
+        self.model(np.zeros((1, self.window, len(self.inputs)), dtype="float32"), training=False)  # warm-up
 
-    def _features(self, df):
-        df = df.sort_index().copy()
-        df["wv (m/s)"] = df["wv (m/s)"].clip(lower=0)                       # -9999 = capteur en erreur
+    # ------------------------------------------------------------------ preprocessing
+    def preprocess(self, df):
+        df = df.copy()
+        if "timestamp" in df.columns:
+            df = df.set_index("timestamp")
+        df.index = pd.to_datetime(df.index)
+        df = df.sort_index()
+        if len(df) < self.window:
+            raise InputError(f"insufficient history: {self.window} hourly rows required, {len(df)} given")
+        df = df.iloc[-self.window:]
+        steps = df.index.to_series().diff().dropna()
+        if not (steps == pd.Timedelta(hours=1)).all():
+            raise InputError("irregular time step: the last 72 rows must be consecutive hours")
+
+        if "wv (m/s)" in df:
+            df.loc[df["wv (m/s)"] < 0, "wv (m/s)"] = np.nan              # -9999 = sensor failure
         if "Wx" not in df or "Wy" not in df:
+            if "wd (deg)" not in df:
+                raise InputError("missing columns: Wx and Wy, or wd (deg)")
             rad = np.deg2rad(df["wd (deg)"])
             df["Wx"], df["Wy"] = df["wv (m/s)"] * np.cos(rad), df["wv (m/s)"] * np.sin(rad)
-        idx = pd.DatetimeIndex(df.index)
-        h, dow, doy = idx.hour.values, idx.dayofweek.values, idx.dayofyear.values
-        for name, period, val in [("day", 24, h), ("week", 168, dow * 24 + h), ("year", 365.25, doy)]:
-            df[f"{name}_sin"] = np.sin(2 * np.pi * val / period)
-            df[f"{name}_cos"] = np.cos(2 * np.pi * val / period)
 
-        missing = [c for c in self.inputs if c not in df]
+        missing = [c for c in self.physical if c not in df]
         if missing:
-            raise ValueError(f"Colonnes manquantes : {missing}")
-        X = df[self.inputs].to_numpy("float32")[-self.window:]
-        if len(X) < self.window:
-            raise ValueError(f"{self.window} pas horaires requis, {len(X)} reçus")
-        if np.isnan(X).any():
-            raise ValueError("Valeurs manquantes dans la fenêtre")
-        return (X - self.mean) / self.std
+            raise InputError(f"missing columns: {missing}")
+        x = df[self.physical].astype("float64")
+        bad = {c: int(((x[c] < r["min"]) | (x[c] > r["max"])).sum())
+               for c, r in self.ranges.items() if c in x}
+        bad = {c: n for c, n in bad.items() if n}
+        if bad:
+            raise InputError(f"values outside physical ranges (check units): {bad}")
+
+        x = x.ffill(limit=self.max_gap)                                       # causal imputation only
+        if x.isna().any().any():
+            cols = x.columns[x.isna().any()].tolist()
+            raise InputError(f"missing values remain after {self.max_gap}-h forward fill: {cols}")
+
+        feats = pd.concat([x, calendar_features(x.index)], axis=1)[self.inputs]
+        xn = ((feats.to_numpy("float32") - self.mean) / self.std).astype("float32")
+        return xn, df.index[-1]
+
+    # ------------------------------------------------------------------ inference
+    def predict_normalized(self, df):
+        xn, _ = self.preprocess(df)
+        out = np.asarray(self.model(xn[None], training=False)).reshape(len(self.horizons), len(self.targets))
+        return out * self.delta_std + xn[-1, self.tgt_idx]                   # (n_horizons, n_targets)
 
     def predict(self, df):
-        Xn = self._features(df)                                              # (window, n_inputs) normalisé
-        out = np.asarray(self.model(Xn[None], training=False))
-        out = out.reshape(len(self.horizons), len(self.targets))
-        last = Xn[-1, self.tgt_idx]
-        y_norm = out * self.delta_std + last                                 # écart prédit + valeur actuelle
-        y = y_norm * self.std[self.tgt_idx] + self.mean[self.tgt_idx]       # retour aux unités physiques
-        return {t: {h: round(float(y[i, j]), 3) for i, h in enumerate(self.horizons)}
-                for j, t in enumerate(self.targets)}
-
-
-if __name__ == "__main__":
-    # Test rapide : 72 h synthétiques autour des moyennes du train
-    import sys
-    d = sys.argv[1] if len(sys.argv) > 1 else "."
-    cfg = json.loads((Path(d) / "preprocessing.json").read_text(encoding="utf-8"))
-    t = pd.date_range("2016-06-01", periods=72, freq="h")
-    base = {c: cfg["mean"][c] for c in ["p (mbar)", "T (degC)", "rh (%)", "VPmax (mbar)", "VPdef (mbar)",
-                                         "sh (g/kg)", "rho (g/m**3)", "wv (m/s)"]}
-    df = pd.DataFrame(base, index=t)
-    df["T (degC)"] += 5 * np.sin(2 * np.pi * (t.hour - 9) / 24)
-    df["wd (deg)"] = 220.0
-    for m in ("gru", "transformer"):
-        print(m, EcoSensePredictor(d, m).predict(df))
+        t0 = time.perf_counter()
+        xn, issued_at = self.preprocess(df)
+        t1 = time.perf_counter()
+        out = np.asarray(self.model(xn[None], training=False)).reshape(len(self.horizons), len(self.targets))
+        t2 = time.perf_counter()
+        z = out * self.delta_std + xn[-1, self.tgt_idx]
+        y = z * self.std[self.tgt_idx] + self.mean[self.tgt_idx]
+        preds = [dict(variable=c, horizon_h=h,
+                      target_time=(issued_at + pd.Timedelta(hours=h)).isoformat(),
+                      value=round(float(y[i, j]), 4))
+                 for i, h in enumerate(self.horizons) for j, c in enumerate(self.targets)]
+        return dict(model=self.model_name, issued_at=issued_at.isoformat(), predictions=preds,
+                    latency_ms=dict(preprocess=round((t1 - t0) * 1e3, 3), model=round((t2 - t1) * 1e3, 3),
+                                    total=round((time.perf_counter() - t0) * 1e3, 3)))
