@@ -46,14 +46,34 @@ docker compose up --build
 | prediction-service | http://localhost:8082 |
 | environment-alert-service | http://localhost:8083 |
 | ai-inference (Swagger) | http://localhost:8000/docs |
-
-> Adapter les ports à ceux de `docker-compose.yml`.
+| PostgreSQL | localhost:5432 |
 
 ## Scénario de démonstration
 
 1. Importer les mesures : `POST /api/data/import` avec `data/jena_test_avec_anomalies.csv`.
 2. Demander une prévision : `POST /api/predictions` (modèle `gru` ou `transformer`).
 3. Consulter les alertes déclenchées dans le tableau de bord.
+
+## Validation de bout en bout
+
+Sur une base vide (`docker compose down -v` puis `docker compose up --build -d`), une fois les quatre services UP :
+
+```bash
+python scripts/validation_plateforme.py
+```
+
+Le script (bibliothèque standard uniquement) enchaîne import, prévisions en lot, détection et mesure de latence, puis écrit `docs/resultats_v2/validation_plateforme.json`. Derniers résultats :
+
+| Étape | Résultat |
+|---|---|
+| Import de `jena_test_avec_anomalies.csv` | 10 519 lignes importées sur 10 520, 75 incomplètes, 1 rejetée (température en kelvins hors plage physique), en 3,6 s |
+| Prévisions GRU en lot (oct. 2015 – déc. 2016) | 10 234 prévisions, 214 fenêtres ignorées (heures manquantes), en 27,1 s ; 331 alertes créées à la réévaluation |
+| Pics de température injectés | 10/10 détectés |
+| Pics d'humidité injectés | 5/5 détectés |
+| Pression figée (capteur bloqué) | 5/5 détectées, délai de 4 h |
+| Alertes par type | 331 `ECART_PREVISION`, 5 `CAPTEUR_FIGE` (336 au total) |
+| Alertes hors anomalies injectées | 313 sur 10 519 h, soit 29,8 pour 1 000 h |
+| Latence `POST /api/predictions` (50 appels, CPU) | bout en bout : médiane 102 ms, p95 164 ms ; modèle seul : médiane 4,0 ms, p95 7,1 ms |
 
 ## Contrats REST
 

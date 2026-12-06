@@ -7,6 +7,9 @@ Reproduces exactly the preprocessing of notebook v2:
   - 16 inputs = 10 physical measurements + 6 calendar features
   - output = standardized deviation from persistence, converted back to physical units
 
+v2.1 : le modèle est exécuté dans un graphe TensorFlow compilé (tf.function, signature fixe 1 x 72 x 16)
+au lieu du mode eager : ~4 ms au lieu de 150-700 ms par prévision sur CPU, résultats identiques.
+
 Usage:
     p = EcoSensePredictor("models", model="gru")       # or "transformer"
     result = p.predict(df)        # df: >= 72 hourly rows, DatetimeIndex (end of hour)
@@ -23,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import keras
+import tensorflow as tf
 from keras import layers
 
 
@@ -78,7 +82,17 @@ class EcoSensePredictor:
             raise ValueError(f"unknown model {model!r}, expected one of {list(cfg['models'])}")
         self.model_name = model
         self.model = keras.models.load_model(model_dir / cfg["models"][model])
-        self.model(np.zeros((1, self.window, len(self.inputs)), dtype="float32"), training=False)  # warm-up
+        spec = tf.TensorSpec((1, self.window, len(self.inputs)), tf.float32)
+        self._serve = tf.function(self._forward, input_signature=[spec])     # graphe compilé une seule fois
+        self._serve(tf.zeros((1, self.window, len(self.inputs))))           # warm-up (traçage)
+
+    @tf.autograph.experimental.do_not_convert
+    def _forward(self, x):
+        return self.model(x, training=False)
+
+    def _run(self, xn):
+        out = self._serve(tf.convert_to_tensor(xn[None], dtype=tf.float32))
+        return np.asarray(out).reshape(len(self.horizons), len(self.targets))
 
     # ------------------------------------------------------------------ preprocessing
     def preprocess(self, df):
@@ -124,14 +138,13 @@ class EcoSensePredictor:
     # ------------------------------------------------------------------ inference
     def predict_normalized(self, df):
         xn, _ = self.preprocess(df)
-        out = np.asarray(self.model(xn[None], training=False)).reshape(len(self.horizons), len(self.targets))
-        return out * self.delta_std + xn[-1, self.tgt_idx]                   # (n_horizons, n_targets)
+        return self._run(xn) * self.delta_std + xn[-1, self.tgt_idx]                   # (n_horizons, n_targets)
 
     def predict(self, df):
         t0 = time.perf_counter()
         xn, issued_at = self.preprocess(df)
         t1 = time.perf_counter()
-        out = np.asarray(self.model(xn[None], training=False)).reshape(len(self.horizons), len(self.targets))
+        out = self._run(xn)
         t2 = time.perf_counter()
         z = out * self.delta_std + xn[-1, self.tgt_idx]
         y = z * self.std[self.tgt_idx] + self.mean[self.tgt_idx]

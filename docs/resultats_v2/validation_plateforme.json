@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-05T18:27:32",
+  "date": "2026-12-06T16:06:32",
   "sante": {
     "observation": "UP",
     "prediction": "UP",
@@ -8,12 +8,12 @@
   },
   "import": {
     "http": 201,
-    "duree_s": 13.4,
+    "duree_s": 3.6,
     "bilan": {
       "id": 1,
       "nomFichier": "jena_test_avec_anomalies.csv",
       "capteurCode": "JENA-01",
-      "dateImport": "2026-12-05T18:27:33.682944297",
+      "dateImport": "2026-12-06T16:06:33.612859182",
       "nbLignes": 10520,
       "nbImportees": 10519,
       "nbIncompletes": 75,
@@ -26,7 +26,7 @@
   },
   "lot": {
     "http": 200,
-    "duree_s": 54.3,
+    "duree_s": 27.1,
     "resultat": {
       "capteurCode": "JENA-01",
       "modele": "GRU",
@@ -35,18 +35,18 @@
       "fenetres": 10448,
       "previsions": 10234,
       "ignorees": 214,
-      "latenceModeleMs": 9636.3,
-      "latenceTotaleMs": 49179.477253,
+      "latenceModeleMs": 3732.8,
+      "latenceTotaleMs": 24092.775913,
       "reevaluationAlertes": {
         "mesuresEvaluees": 10447,
         "previsionsDisponibles": 40936,
-        "alertesCreees": 324
+        "alertesCreees": 331
       }
     }
   },
   "detection": {
     "pics_temperature": "10/10",
-    "pics_humidite": "1/5",
+    "pics_humidite": "5/5",
     "pression_figee": "5/5",
     "delai_capteur_fige_h": [
       4,
@@ -56,21 +56,21 @@
       4
     ],
     "rejet_kelvin": true,
-    "alertes_total": 329,
+    "alertes_total": 336,
     "alertes_par_type": {
-      "ECART_PREVISION": 324,
+      "ECART_PREVISION": 331,
       "CAPTEUR_FIGE": 5
     },
-    "alertes_hors_anomalies_injectees": 310,
+    "alertes_hors_anomalies_injectees": 313,
     "heures_evaluees": 10519,
-    "taux_alertes_hors_injection_pour_1000h": 29.47
+    "taux_alertes_hors_injection_pour_1000h": 29.76
   },
   "latence_ms": {
     "appels": 50,
     "materiel": "CPU (conteneur ai-inference, tensorflow-cpu)",
-    "client_mediane": 952.6,
-    "client_p95": 1221.7,
-    "modele_mediane": 730.69,
-    "modele_p95": 957.96
+    "client_mediane": 102.4,
+    "client_p95": 163.9,
+    "modele_mediane": 3.96,
+    "modele_p95": 7.11
   }
 }
