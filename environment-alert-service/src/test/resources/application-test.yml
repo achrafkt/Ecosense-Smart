@@ -7,9 +7,5 @@ spring:
     hibernate:
       ddl-auto: create-drop
 ecosense:
-  observation-service:
-    url: http://localhost:65535
-  prediction-service:
-    url: http://localhost:65535
   thresholds:
     path: classpath:alert_thresholds_test.json

@@ -9,6 +9,9 @@ ecosense:
 
 spring:
   cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s                        # liste d'instances Eureka relue toutes les 5 s (redémarrages)
     openfeign:
       client:
         config:
