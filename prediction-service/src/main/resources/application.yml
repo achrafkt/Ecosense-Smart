@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: prediction-service
+  config:
+    # configuration externalisée : config-repo/<service>.yml et <service>-docker.yml
+    import: optional:configserver:${CONFIG_SERVER_URL:http://config-server:8888}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/pred_db}
     username: ${DB_USER:ecosense}
@@ -17,6 +20,7 @@ spring:
         jdbc.batch_size: 1000
         order_inserts: true
 
+# adresses des autres services (remplacées par Eureka + OpenFeign à l'étape suivante)
 ecosense:
   observation-service:
     url: ${OBSERVATION_SERVICE_URL:http://localhost:8081}
@@ -24,10 +28,14 @@ ecosense:
     url: ${AI_INFERENCE_URL:http://localhost:8000}
   alert-service:
     url: ${ALERT_SERVICE_URL:http://localhost:8083}
-  batch:
-    max-hours: 10000
-  cors:
-    allowed-origins: ${CORS_ORIGINS:*}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+  instance:
+    lease-renewal-interval-in-seconds: 10
 
 management:
   endpoints:

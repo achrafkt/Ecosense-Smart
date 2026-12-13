@@ -45,7 +45,7 @@ public class ThresholdsLoader implements ApplicationRunner {
     private final String mode;
 
     public ThresholdsLoader(RegleAlerteRepository regles, ResourceLoader resources, ObjectMapper mapper,
-                            @Value("${ecosense.thresholds.path}") String path,
+                            @Value("${ecosense.thresholds.path:file:config/alert_thresholds.json}") String path,
                             @Value("${ecosense.alert.ecart-mode:QUANTILES}") String mode) {
         this.regles = regles;
         this.resources = resources;
