@@ -28,11 +28,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ApiGatewayRoutingTest {
 
     private static final List<String> RECUS = new CopyOnWriteArrayList<>();
+    private static final List<String> RECUS_RABBIT = new CopyOnWriteArrayList<>();
     private static final HttpServer STUB = demarrer();
 
     private static HttpServer demarrer() {
         try {
             HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            s.createContext("/api/health/checks/alarms", ex -> {   // API de management RabbitMQ
+                RECUS_RABBIT.add(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
+                byte[] b = "{\"status\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            });
             s.createContext("/", ex -> {
                 RECUS.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " id="
                         + ex.getRequestHeaders().getFirst("X-Correlation-Id"));
@@ -55,6 +64,7 @@ class ApiGatewayRoutingTest {
         for (String s : PlatformStatusController.SERVICES) {
             r.add("spring.cloud.discovery.client.simple.instances." + s + "[0].uri", () -> uri);
         }
+        r.add("ecosense.rabbitmq.management-url", () -> uri);
     }
 
     @AfterAll
@@ -118,6 +128,11 @@ class ApiGatewayRoutingTest {
     void etatDeLaPlateforme() {
         web.get().uri("/api/platform/status").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.ai-inference").isEqualTo("UP")
-                .jsonPath("$.observation-service").isEqualTo("UP");
+                .jsonPath("$.observation-service").isEqualTo("UP")
+                .jsonPath("$.rabbitmq").isEqualTo("UP");
+        String attendu = "Basic " + java.util.Base64.getEncoder()
+                .encodeToString("api-gateway:api-gateway-dev".getBytes(StandardCharsets.UTF_8));
+        assertThat(RECUS_RABBIT).contains(attendu);
+        assertThat(RECUS).isEmpty();                                   // rien n'a été routé vers les services
     }
 }

@@ -2,7 +2,6 @@ package ma.emsi.ecosense.observation.web;
 
 import io.swagger.v3.oas.annotations.Operation;
 import ma.emsi.ecosense.observation.dto.ImportReportDto;
-import ma.emsi.ecosense.observation.service.AlertNotifier;
 import ma.emsi.ecosense.observation.service.ImportResult;
 import ma.emsi.ecosense.observation.service.ImportService;
 import ma.emsi.ecosense.observation.service.ObservationQueryService;
@@ -21,22 +20,20 @@ public class DataImportController {
 
     private final ImportService importService;
     private final ObservationQueryService queries;
-    private final AlertNotifier notifier;
 
-    public DataImportController(ImportService importService, ObservationQueryService queries, AlertNotifier notifier) {
+    public DataImportController(ImportService importService, ObservationQueryService queries) {
         this.importService = importService;
         this.queries = queries;
-        this.notifier = notifier;
     }
 
-    @Operation(summary = "Importe un CSV de mesures horaires (horodatage = fin de l'heure)")
+    @Operation(summary = "Importe un CSV de mesures horaires (horodatage = fin de l'heure) ; les mesures valides "
+            + "sont publiées (observation.validated, RabbitMQ) après commit")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ImportReportDto> importer(@RequestParam("file") MultipartFile file,
                                                     @RequestParam(defaultValue = "JENA-01") String capteurCode)
             throws IOException {
         if (file.isEmpty()) throw new IllegalArgumentException("Fichier vide");
         ImportResult result = importService.importCsv(file.getInputStream(), file.getOriginalFilename(), capteurCode);
-        notifier.notifier(result.mesuresValides());
         return ResponseEntity.status(HttpStatus.CREATED).body(result.rapport());
     }
 

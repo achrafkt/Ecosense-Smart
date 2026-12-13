@@ -3,7 +3,6 @@ package ma.emsi.ecosense.prediction;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import ma.emsi.ecosense.prediction.client.AiClient;
-import ma.emsi.ecosense.prediction.client.AlertClient;
 import ma.emsi.ecosense.prediction.client.ObservationClient;
 import ma.emsi.ecosense.prediction.dto.AiDtos;
 import ma.emsi.ecosense.prediction.dto.ObservationDto;
@@ -39,8 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Contrats des clients OpenFeign, par de vrais appels HTTP : observation-service, ai-inference et
- * environment-alert-service sont remplacés par un serveur local (découverte « simple », sans Eureka).
+ * Contrats des clients OpenFeign, par de vrais appels HTTP : observation-service et ai-inference sont remplacés par un serveur local (découverte « simple », sans Eureka).
  * Vérifie l'encodage ISO-8601 des dates, la traduction des erreurs (404, 422, 503) et le délai de /predict.
  */
 @SpringBootTest(properties = "spring.cloud.openfeign.client.config.aiPredict.read-timeout=500")
@@ -94,10 +92,6 @@ class FeignContractTest {
                     repondre(ex, 200, PREDICT);
                 }
             });
-            s.createContext("/api/alerts/reevaluate", ex -> {
-                RECU.put("reevaluate", ex.getRequestMethod() + " " + ex.getRequestURI().getRawQuery());
-                repondre(ex, 200, "{\"alertesCreees\": 3}");
-            });
             s.start();
             return s;
         } catch (IOException e) {
@@ -124,7 +118,7 @@ class FeignContractTest {
     @DynamicPropertySource
     static void services(DynamicPropertyRegistry r) {
         String uri = "http://127.0.0.1:" + STUB.getAddress().getPort();
-        for (String s : List.of("observation-service", "ai-inference", "environment-alert-service")) {
+        for (String s : List.of("observation-service", "ai-inference")) {
             r.add("spring.cloud.discovery.client.simple.instances." + s + "[0].uri", () -> uri);
         }
     }
@@ -138,8 +132,6 @@ class FeignContractTest {
     private ObservationClient observations;
     @Autowired
     private AiClient ai;
-    @Autowired
-    private AlertClient alertes;
     @Autowired
     private MockMvc mvc;
 
@@ -207,12 +199,4 @@ class FeignContractTest {
                 .andExpect(jsonPath("$.detail", containsString("ai-inference injoignable")));
     }
 
-    @Test
-    void reevaluationDesAlertes() {
-        Map<String, Object> r = alertes.reevaluer("JENA-01", LocalDateTime.of(2016, 6, 4, 0, 0),
-                LocalDateTime.of(2016, 6, 5, 0, 0));
-        assertThat(r).containsEntry("alertesCreees", 3);
-        assertThat(RECU.get("reevaluate"))
-                .isEqualTo("POST capteurCode=JENA-01&debut=2016-06-04T00%3A00%3A00&fin=2016-06-05T00%3A00%3A00");
-    }
 }

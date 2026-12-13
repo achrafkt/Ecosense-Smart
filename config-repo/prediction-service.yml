@@ -4,6 +4,8 @@ ecosense:
     max-hours: ${ECOSENSE_BATCH_MAXHOURS:10000}   # étendue maximale d'un calcul en lot
   cors:
     allowed-origins: ${CORS_ORIGINS:*}
+  events:
+    enabled: true                      # prediction.created / prediction.batch.completed (ecosense.events)
 
 spring:
   cloud:
@@ -21,6 +23,4 @@ spring:
           aiPredict:                   # ai-inference POST /predict
             read-timeout: 10000
           aiBatch:                     # ai-inference POST /predict/batch
-            read-timeout: 120000
-          alertReevaluate:             # environment-alert-service POST /api/alerts/reevaluate
             read-timeout: 120000

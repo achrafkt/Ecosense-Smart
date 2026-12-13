@@ -7,5 +7,5 @@ spring:
     hibernate:
       ddl-auto: create-drop
 ecosense:
-  alert-service:
+  events:
     enabled: false

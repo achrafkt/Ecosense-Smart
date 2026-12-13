@@ -4,32 +4,43 @@ Prérequis : `docker compose up -d --build` lancé, base vide (sinon `docker com
 Usage    : python scripts/validation_plateforme.py            (bibliothèque standard uniquement)
 
 Depuis le sprint 3.1, tous les appels passent par la passerelle api-gateway (http://localhost:8080) :
-les services métier et ai-inference ne publient plus de port vers l'hôte.
+les services métier et ai-inference ne publient plus de port vers l'hôte. Depuis le sprint 3.2, les notifications
+vers le service d'alerte passent par RabbitMQ : le script attend que les files soient vidées (API de management,
+http://localhost:15672, utilisateur ecosense-admin) avant de compter les alertes.
 
 Étapes :
-  1. santé de la passerelle et des 4 services (annuaire Eureka, GET /api/platform/status) ;
-  2. import de data/jena_test_avec_anomalies.csv (observation-service) ;
-  3. prévisions GRU en lot sur toute la période + réévaluation des alertes (prediction-service) ;
+  1. santé de la passerelle, des 4 services et de rabbitmq (GET /api/platform/status) ;
+  2. import de data/jena_test_avec_anomalies.csv, puis consommation des messages observation.validated ;
+  3. prévisions GRU en lot (réponse sans attendre la réévaluation), puis consommation de prediction.batch.completed ;
   4. détection des anomalies injectées (environment-alert-service) : pics, capteur figé, rejets ;
   5. latence REST de bout en bout de POST /api/predictions : médiane et 95e percentile (après échauffement) ;
-  6. écrit docs/resultats_v2/validation_plateforme_passerelle.json
-     (référence avant passerelle : docs/resultats_v2/validation_plateforme.json)
+  6. RabbitMQ : idempotence (message rejoué), message invalide -> 3 tentatives puis DLQ, compteurs des files ;
+  7. écrit docs/resultats_v3/validation_plateforme_rabbitmq.json
+     (références : docs/resultats_v2/validation_plateforme.json et validation_plateforme_passerelle.json)
 """
+import base64
 import csv
 import json
+import math
+import os
 import statistics
 import time
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GATEWAY = "http://localhost:8080"
 OBS = PRED = ALERT = GATEWAY            # routes /api/data, /api/observations, /api/predictions, /api/alerts
 CSV_DEMO = ROOT / "data" / "jena_test_avec_anomalies.csv"
-OUT = ROOT / "docs" / "resultats_v2" / "validation_plateforme_passerelle.json"
+OUT = ROOT / "docs" / "resultats_v3" / "validation_plateforme_rabbitmq.json"
+RABBIT_API = "http://localhost:15672/api"
+RABBIT_AUTH = "Basic " + base64.b64encode(
+    (os.getenv("RABBITMQ_ADMIN_USER", "ecosense-admin") + ":"
+     + os.getenv("RABBITMQ_ADMIN_PASSWORD", "ecosense-admin-dev")).encode()).decode()
+Q_OBS, Q_PRED, Q_NOTIF = "alert.observations.q", "alert.predictions.q", "notification.q"
 CAPTEUR = "JENA-01"
 N_LATENCE, N_WARMUP = 50, 5
 
@@ -46,6 +57,54 @@ def call(method, url, body=None, headers=None, timeout=900):
         return e.code, e.read().decode()
 
 
+def rabbit(method, chemin, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(RABBIT_API + chemin, data=data, method=method,
+                                 headers={"Authorization": RABBIT_AUTH, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        txt = r.read().decode()
+        return json.loads(txt) if txt else None
+
+
+def file(nom):
+    """État d'une file : messages prêts, non acquittés, compteurs cumulés (publiés, acquittés, remis)."""
+    q = rabbit("GET", "/queues/%2F/" + nom)
+    st = q.get("message_stats", {})
+    return dict(prets=q.get("messages_ready", 0), non_acquittes=q.get("messages_unacknowledged", 0),
+                consommateurs=q.get("consumers", 0), publies=st.get("publish", 0), acquittes=st.get("ack", 0),
+                remis=st.get("redeliver", 0))
+
+
+def attendre_file(nom, acquittes_min, delai_s=600):
+    """Attend que la file ait acquitté au moins `acquittes_min` messages et soit vide ; renvoie la durée."""
+    t0 = time.perf_counter()
+    while True:
+        f = file(nom)
+        if f["acquittes"] >= acquittes_min and f["prets"] == 0 and f["non_acquittes"] == 0:
+            return round(time.perf_counter() - t0, 1), f
+        if time.perf_counter() - t0 > delai_s:
+            raise SystemExit(f"{nom} non vidée en {delai_s} s : {f}")
+        time.sleep(0.5)
+
+
+def publier(routing_key, enveloppe):
+    r = rabbit("POST", "/exchanges/%2F/ecosense.events/publish", {
+        "properties": {"content_type": "application/json", "delivery_mode": 2, "message_id": str(uuid.uuid4())},
+        "routing_key": routing_key, "payload": json.dumps(enveloppe), "payload_encoding": "string"})
+    assert r.get("routed"), f"message {routing_key} non routé"
+
+
+def enveloppe(type_, payload, trace):
+    return {"eventId": str(uuid.uuid4()), "type": type_, "version": 1,
+            "occurredAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "validation-plateforme",
+            "traceId": trace, "payload": payload}
+
+
+def nb_alertes():
+    code, l = call("GET", f"{ALERT}/api/alerts?capteurCode={CAPTEUR}&limite=5000")
+    return len(l)
+
+
 def multipart(path):
     boundary = uuid.uuid4().hex
     head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\n"
@@ -60,18 +119,20 @@ def step(t):
 def main():
     res = {"date": datetime.now().isoformat(timespec="seconds"), "via": GATEWAY + " (api-gateway)"}
 
-    step("1. Santé de la passerelle et des services")
+    step("1. Santé de la passerelle, des services et de rabbitmq")
     sante = {}
     code, b = call("GET", GATEWAY + "/actuator/health")
     sante["api-gateway"] = (b or {}).get("status") if code == 200 else f"HTTP {code}"
     code, etat = call("GET", GATEWAY + "/api/platform/status")
     etat = etat if code == 200 and isinstance(etat, dict) else {}
     for name, service in [("observation", "observation-service"), ("prediction", "prediction-service"),
-                          ("alertes", "environment-alert-service"), ("ai-inference", "ai-inference")]:
+                          ("alertes", "environment-alert-service"), ("ai-inference", "ai-inference"),
+                          ("rabbitmq", "rabbitmq")]:
         sante[name] = etat.get(service, f"HTTP {code}")
     for name, v in sante.items():
         print(f"{name:14s} {v}")
     res["sante"] = sante
+    base_obs, base_pred = file(Q_OBS)["acquittes"], file(Q_PRED)["acquittes"]
     if any(v != "UP" for v in sante.values()):
         raise SystemExit("Tous les services doivent être UP.")
 
@@ -86,8 +147,16 @@ def main():
     t0 = time.perf_counter()
     code, rep = call("POST", f"{OBS}/api/data/import?capteurCode={CAPTEUR}", body, h)
     res["import"] = dict(http=code, duree_s=round(time.perf_counter() - t0, 1), bilan=rep)
-    print(code, {k: rep[k] for k in ["nbLignes", "nbImportees", "nbIncompletes", "nbRejetees", "nbDoublons"]})
-    time.sleep(10)                                   # notification asynchrone du service d'alerte
+    print(code, {k: rep[k] for k in ["nbLignes", "nbImportees", "nbIncompletes", "nbRejetees", "nbDoublons"]},
+          f"en {res['import']['duree_s']} s")
+    valides = rep["nbImportees"] - rep["nbIncompletes"]
+    attendus = math.ceil(valides / 500)              # observation.validated : 500 mesures au plus par message
+    duree, f = attendre_file(Q_OBS, base_obs + attendus)
+    res["import"]["rabbitmq"] = dict(mesures_valides_publiees=valides, messages_observation_validated=attendus,
+                                     consommes=f["acquittes"] - base_obs, remis=f["remis"],
+                                     duree_consommation_s=duree, alertes_apres_import=nb_alertes())
+    print(f"{Q_OBS} : {attendus} messages consommés en {duree} s après la réponse ; "
+          f"{res['import']['rabbitmq']['alertes_apres_import']} alertes")
 
     step("3. Prévisions GRU en lot + réévaluation des alertes")
     first = datetime.fromisoformat(rows[0]["timestamp"])
@@ -97,7 +166,14 @@ def main():
     code, lot = call("POST", f"{PRED}/api/predictions/batch?capteurCode={CAPTEUR}&modele=GRU"
                              f"&debut={debut:%Y-%m-%dT%H:%M:%S}&fin={fin:%Y-%m-%dT%H:%M:%S}&reevaluer=true")
     res["lot"] = dict(http=code, duree_s=round(time.perf_counter() - t0, 1), resultat=lot)
-    print(code, lot if code != 200 else {k: lot[k] for k in ["previsions", "ignorees", "latenceTotaleMs", "reevaluationAlertes"]})
+    print(code, lot if code != 200 else {k: lot[k] for k in ["previsions", "ignorees", "latenceTotaleMs", "reevaluationAlertes"]},
+          f"réponse en {res['lot']['duree_s']} s")
+    alertes_avant = nb_alertes()
+    duree, f = attendre_file(Q_PRED, base_pred + 1)
+    res["lot"]["rabbitmq"] = dict(alertes_a_la_reponse=alertes_avant, duree_reevaluation_asynchrone_s=duree,
+                                  alertes_apres_reevaluation=nb_alertes())
+    print(f"{Q_PRED} : réévaluation asynchrone terminée {duree} s après la réponse ; alertes : "
+          f"{alertes_avant} à la réponse -> {res['lot']['rabbitmq']['alertes_apres_reevaluation']}")
 
     step("4. Détection des anomalies injectées")
     code, alertes = call("GET", f"{ALERT}/api/alerts?capteurCode={CAPTEUR}&limite=5000")
@@ -157,6 +233,47 @@ def main():
                              modele_mediane=round(statistics.median(lat_modele), 2),
                              modele_p95=round(q(lat_modele, 0.95), 2))
     print(res["latence_ms"])
+
+    step("6. RabbitMQ : idempotence, message invalide -> DLQ, compteurs")
+    # rejeu : les 48 premières heures marquées « pics » ou « pression figée » sont republiées telles quelles
+    t_pic = min(t for t, l in labels.items() if l.startswith("pression figée"))
+    d = datetime.fromisoformat(t_pic)
+    code, serie = call("GET", f"{OBS}/api/observations?capteurCode={CAPTEUR}&debut={d - timedelta(hours=24):%Y-%m-%dT%H:%M:%S}"
+                              f"&fin={d + timedelta(hours=24):%Y-%m-%dT%H:%M:%S}")
+    avant, base = nb_alertes(), file(Q_OBS)["acquittes"]
+    corps = enveloppe("observation.validated", {"capteurCode": CAPTEUR, "importId": 0,
+                                                "observations": [o for o in serie if o["valide"]]}, "rejeu-validation")
+    publier("observation.validated", corps)
+    publier("observation.validated", corps)                      # deux fois le même message
+    attendre_file(Q_OBS, base + 2)
+    rejeu = dict(mesures_rejouees=len(serie), messages=2, alertes_avant=avant, alertes_apres=nb_alertes())
+    print("rejeu :", rejeu)
+
+    # un message arrivé par dead-lettering n'incrémente pas le compteur « publish » de la DLQ : on suit messages_ready
+    dlq0 = file(Q_OBS + ".dlq")["prets"]
+    t0 = time.perf_counter()
+    publier("observation.validated", {"payload": "message invalide (validation)"})
+    while file(Q_OBS + ".dlq")["prets"] <= dlq0:
+        if time.perf_counter() - t0 > 60:
+            raise SystemExit("message invalide absent de la DLQ")
+        time.sleep(0.2)
+    delai = round(time.perf_counter() - t0, 1)
+    msgs = rabbit("POST", "/queues/%2F/" + Q_OBS + ".dlq/get",
+                  {"count": 100, "ackmode": "ack_requeue_true", "encoding": "auto"})   # lecture sans retrait
+    mort = next(m for m in msgs if "message invalide (validation)" in m["payload"])
+    deces = (mort["properties"].get("headers") or {}).get("x-death", [{}])[0]
+    dlq = dict(delai_avant_dlq_s=delai, messages_en_dlq=file(Q_OBS + ".dlq")["prets"],
+               x_death=dict(raison=deces.get("reason"), file=deces.get("queue"), echange=deces.get("exchange")))
+    print("message invalide :", dlq)
+
+    ech = rabbit("GET", "/exchanges/%2F/ecosense.events").get("message_stats", {})
+    files = {q: file(q) for q in [Q_OBS, Q_PRED, Q_NOTIF, Q_OBS + ".dlq", Q_PRED + ".dlq"]}
+    res["rabbitmq"] = dict(idempotence=rejeu, message_invalide=dlq,
+                           ecosense_events=dict(publies=ech.get("publish_in", 0), routes=ech.get("publish_out", 0)),
+                           files=files,
+                           notification_q_alert_events=files[Q_NOTIF]["prets"],
+                           alertes_total=nb_alertes())
+    print(json.dumps(res["rabbitmq"], indent=1, ensure_ascii=False))
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")

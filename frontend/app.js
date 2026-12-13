@@ -50,7 +50,7 @@ function setResult(id, html, error = false) {
 async function status() {
   // état publié par la passerelle d'après l'annuaire Eureka (ai-inference n'est pas exposé directement)
   const svc = [["observation", "observation-service"], ["prediction", "prediction-service"],
-               ["alertes", "environment-alert-service"], ["ai-inference", "ai-inference"]];
+               ["alertes", "environment-alert-service"], ["ai-inference", "ai-inference"], ["rabbitmq", "rabbitmq"]];
   let etat = {};
   try { etat = await api("/api/platform/status"); } catch { /* passerelle indisponible */ }
   const out = svc.map(([n, id]) => [n, etat[id] === "UP"]);
@@ -160,9 +160,11 @@ $("batchBtn").addEventListener("click", async (e) => {
     const r = await api(`/api/predictions/batch?capteurCode=${encodeURIComponent(CAPTEUR())}&modele=GRU`
       + `&debut=${inputTime("batchStart")}&fin=${inputTime("batchEnd")}&reevaluer=true`, { method: "POST" });
     const re = r.reevaluationAlertes || {};
+    // la réévaluation des alertes est asynchrone (prediction.batch.completed -> RabbitMQ -> service d'alerte)
     setResult("batchResult", `<b>${r.previsions}</b> prévisions (${r.ignorees} fenêtres ignorées) en ${fmt(r.latenceTotaleMs / 1000, 1)} s · `
-      + `alertes créées : <b>${re.alertesCreees ?? "—"}</b>`);
+      + (re.mode === "asynchrone" ? "réévaluation des alertes en cours (RabbitMQ)…" : `alertes créées : <b>${re.alertesCreees ?? "—"}</b>`));
     refreshBadge();
+    if (re.mode === "asynchrone") [5, 15, 45].forEach((s) => setTimeout(refreshBadge, s * 1000));
   } catch (err) { setResult("batchResult", err.message, true); }
   e.target.disabled = false;
 });

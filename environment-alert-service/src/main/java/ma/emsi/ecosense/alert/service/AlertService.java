@@ -5,10 +5,13 @@ import ma.emsi.ecosense.alert.client.ObservationClient;
 import ma.emsi.ecosense.alert.client.PredictionClient;
 import ma.emsi.ecosense.alert.domain.*;
 import ma.emsi.ecosense.alert.dto.*;
+import ma.emsi.ecosense.alert.events.AlertEvents;
+import ma.emsi.ecosense.alert.events.TraceContext;
 import ma.emsi.ecosense.alert.repository.AlerteRepository;
 import ma.emsi.ecosense.alert.repository.RegleAlerteRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -28,17 +31,20 @@ public class AlertService {
     private final RegleAlerteRepository regles;
     private final ObservationClient observations;
     private final PredictionClient predictions;
+    private final ApplicationEventPublisher evenements;
     private final AlertEngine engine = new AlertEngine();
 
     public AlertService(AlerteRepository alertes, RegleAlerteRepository regles,
-                        ObservationClient observations, PredictionClient predictions) {
+                        ObservationClient observations, PredictionClient predictions,
+                        ApplicationEventPublisher evenements) {
         this.alertes = alertes;
         this.regles = regles;
         this.observations = observations;
         this.predictions = predictions;
+        this.evenements = evenements;
     }
 
-    /** Évaluation des mesures poussées par observation-service. */
+    /** Évaluation des mesures validées par observation-service (événement observation.validated ou REST interne). */
     @Transactional
     public EvaluationResultDto evaluer(List<ObservationDto> mesures) {
         int evaluees = 0, prevues = 0, creees = 0;
@@ -98,12 +104,15 @@ public class AlertService {
 
     private int enregistrer(List<Alerte> candidates) {
         int n = 0;
+        String traceId = TraceContext.current();
         Set<String> vues = new HashSet<>();
         for (Alerte a : candidates) {
             String cle = a.getCapteurCode() + "|" + a.getHorodatage() + "|" + a.getVariable() + "|" + a.getType();
             if (!vues.add(cle) || alertes.existsByCapteurCodeAndHorodatageAndVariableAndType(
                     a.getCapteurCode(), a.getHorodatage(), a.getVariable(), a.getType())) continue;
             alertes.save(a);
+            // relayé vers RabbitMQ (alert.raised) après commit par AlertEventPublisher
+            evenements.publishEvent(new AlertEvents.AlerteCreee(AlerteDto.from(a), traceId));
             n++;
         }
         if (n > 0) log.info("{} alerte(s) créée(s)", n);
@@ -138,7 +147,9 @@ public class AlertService {
     public AlerteDto acquitter(Long id) {
         Alerte a = alertes.findById(id).orElseThrow(() -> new NotFoundException("Alerte " + id + " introuvable"));
         a.acquitter();
-        return AlerteDto.from(a);
+        AlerteDto dto = AlerteDto.from(a);
+        evenements.publishEvent(new AlertEvents.AlerteAcquittee(dto, TraceContext.current()));   // alert.acknowledged
+        return dto;
     }
 
     @Transactional(readOnly = true)
