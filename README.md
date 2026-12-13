@@ -15,6 +15,12 @@ Auteurs : **Nouamane AABI**, **Achraf KARATI**.
 | `ai-inference` | Python, FastAPI | Chargement du GRU et du Transformer, prévision multivariée et latence |
 | `frontend` | — | Tableau de bord : capteurs, tendances, prévisions, alertes |
 | `postgres` | PostgreSQL | Persistance |
+| `discovery-service` | Spring Cloud Netflix Eureka | Annuaire : les services (dont ai-inference) s'y enregistrent |
+| `config-server` | Spring Cloud Config (native) | Configuration externalisée, servie depuis `config-repo/` |
+| `api-gateway` | Spring Cloud Gateway | Point d'entrée unique `/api/**`, routage `lb://` via Eureka, CORS, `X-Correlation-Id` |
+
+Les appels de service à service passent par **OpenFeign**, résolus par leur nom dans Eureka. Ordre de
+démarrage : postgres → discovery-service → config-server → services (et ai-inference) → api-gateway → frontend.
 
 ## Modèles
 
@@ -36,17 +42,20 @@ Prérequis : Docker et Docker Compose.
 ```bash
 git clone https://github.com/achrafkt/Ecosense-Smart.git
 cd Ecosense-Smart
-docker compose up --build
+docker compose up -d --build
 ```
 
 | Service | URL |
 |---|---|
 | Tableau de bord | http://localhost:3000 |
-| observation-service | http://localhost:8081 |
-| prediction-service | http://localhost:8082 |
-| environment-alert-service | http://localhost:8083 |
-| ai-inference (Swagger) | http://localhost:8000/docs |
+| API (api-gateway) | http://localhost:8080/api/... |
+| Annuaire Eureka | http://localhost:8761 |
+| config-server | http://localhost:8888/{service}/{profil}, ex. `/prediction-service/docker` |
 | PostgreSQL | localhost:5432 |
+
+Les services métier et ai-inference ne publient plus de port vers l'hôte. Pour le débogage :
+`cp docker-compose.override.yml.example docker-compose.override.yml` (ports 8081, 8082, 8083, 8000).
+`mvn verify` à la racine construit et teste tous les modules Java.
 
 ## Scénario de démonstration
 
@@ -56,34 +65,39 @@ docker compose up --build
 
 ## Validation de bout en bout
 
-Sur une base vide (`docker compose down -v` puis `docker compose up --build -d`), une fois les quatre services UP :
+Sur une base vide (`docker compose down -v` puis `docker compose up --build -d`), une fois les conteneurs healthy :
 
 ```bash
 python scripts/validation_plateforme.py
 ```
 
-Le script (bibliothèque standard uniquement) enchaîne import, prévisions en lot, détection et mesure de latence, puis écrit `docs/resultats_v2/validation_plateforme.json`. Derniers résultats :
+Le script (bibliothèque standard uniquement) passe par la passerelle (http://localhost:8080), enchaîne import, prévisions en lot, détection et mesure de latence, puis écrit `docs/resultats_v2/validation_plateforme_passerelle.json` (résultats avant passerelle : `validation_plateforme.json`). Résultats via la passerelle :
 
 | Étape | Résultat |
 |---|---|
-| Import de `jena_test_avec_anomalies.csv` | 10 519 lignes importées sur 10 520, 75 incomplètes, 1 rejetée (température en kelvins hors plage physique), en 3,6 s |
-| Prévisions GRU en lot (oct. 2015 – déc. 2016) | 10 234 prévisions, 214 fenêtres ignorées (heures manquantes), en 27,1 s ; 331 alertes créées à la réévaluation |
+| Import de `jena_test_avec_anomalies.csv` | 10 519 lignes importées sur 10 520, 75 incomplètes, 1 rejetée (température en kelvins hors plage physique), en 7,7 s |
+| Prévisions GRU en lot (oct. 2015 – déc. 2016) | 10 234 prévisions, 214 fenêtres ignorées (heures manquantes), en 33,2 s ; 331 alertes créées à la réévaluation |
 | Pics de température injectés | 10/10 détectés |
 | Pics d'humidité injectés | 5/5 détectés |
 | Pression figée (capteur bloqué) | 5/5 détectées, délai de 4 h |
 | Alertes par type | 331 `ECART_PREVISION`, 5 `CAPTEUR_FIGE` (336 au total) |
 | Alertes hors anomalies injectées | 313 sur 10 519 h, soit 29,8 pour 1 000 h |
-| Latence `POST /api/predictions` (50 appels, CPU) | bout en bout : médiane 102 ms, p95 164 ms ; modèle seul : médiane 4,0 ms, p95 7,1 ms |
+| Latence `POST /api/predictions` (50 appels, CPU) | bout en bout : médiane 93 ms, p95 140 ms ; modèle seul : médiane 3,4 ms, p95 5,8 ms |
 
 ## Contrats REST
+
+Exposés par api-gateway (port 8080) :
 
 | Méthode | Route | Service |
 |---|---|---|
 | POST | `/api/data/import` | observation-service |
-| GET | `/api/observations/{id}` | observation-service |
-| POST | `/api/predictions` | prediction-service |
-| GET | `/api/predictions/{id}` | prediction-service |
-| POST | `/predict` | ai-inference |
+| GET | `/api/observations`, `/api/observations/{id}`, `/api/capteurs` | observation-service |
+| POST | `/api/predictions`, `/api/predictions/batch` | prediction-service |
+| GET | `/api/predictions/{id}`, `/api/predictions/values` | prediction-service |
+| GET, PUT | `/api/alerts/**`, `/api/rules/**` | environment-alert-service |
+
+Appels internes, non exposés par la passerelle (404) : `POST /api/alerts/evaluate`, `POST /api/alerts/reevaluate`
+(environment-alert-service) et `POST /predict`, `POST /predict/batch` (ai-inference).
 
 ## Structure
 
@@ -91,6 +105,10 @@ Le script (bibliothèque standard uniquement) enchaîne import, prévisions en l
 Ecosense-Smart/
 ├── notebooks/                  # comparaison des modèles (étape 1)
 ├── ai-inference/               # FastAPI + modèles (gru.keras, transformer.keras, preprocessing.json)
+├── discovery-service/          # Eureka Server (8761)
+├── config-server/              # Spring Cloud Config Server (8888)
+├── config-repo/                # configuration externalisée (<service>.yml, <service>-docker.yml)
+├── api-gateway/                # Spring Cloud Gateway (8080)
 ├── observation-service/        # Spring Boot
 ├── prediction-service/         # Spring Boot
 ├── environment-alert-service/  # Spring Boot (alert_thresholds.json)

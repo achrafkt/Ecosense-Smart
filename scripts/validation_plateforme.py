@@ -1,15 +1,19 @@
 """EcoSense Smart - validation de bout en bout de la plateforme (remarques du professeur, partie 3).
 
-Prérequis : `docker compose up --build` lancé, base vide (sinon `docker compose down -v` avant).
+Prérequis : `docker compose up -d --build` lancé, base vide (sinon `docker compose down -v` avant).
 Usage    : python scripts/validation_plateforme.py            (bibliothèque standard uniquement)
 
+Depuis le sprint 3.1, tous les appels passent par la passerelle api-gateway (http://localhost:8080) :
+les services métier et ai-inference ne publient plus de port vers l'hôte.
+
 Étapes :
-  1. santé des 4 services ;
+  1. santé de la passerelle et des 4 services (annuaire Eureka, GET /api/platform/status) ;
   2. import de data/jena_test_avec_anomalies.csv (observation-service) ;
   3. prévisions GRU en lot sur toute la période + réévaluation des alertes (prediction-service) ;
   4. détection des anomalies injectées (environment-alert-service) : pics, capteur figé, rejets ;
   5. latence REST de bout en bout de POST /api/predictions : médiane et 95e percentile (après échauffement) ;
-  6. écrit docs/resultats_v2/validation_plateforme.json
+  6. écrit docs/resultats_v2/validation_plateforme_passerelle.json
+     (référence avant passerelle : docs/resultats_v2/validation_plateforme.json)
 """
 import csv
 import json
@@ -22,9 +26,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OBS, PRED, ALERT, AI = "http://localhost:8081", "http://localhost:8082", "http://localhost:8083", "http://localhost:8000"
+GATEWAY = "http://localhost:8080"
+OBS = PRED = ALERT = GATEWAY            # routes /api/data, /api/observations, /api/predictions, /api/alerts
 CSV_DEMO = ROOT / "data" / "jena_test_avec_anomalies.csv"
-OUT = ROOT / "docs" / "resultats_v2" / "validation_plateforme.json"
+OUT = ROOT / "docs" / "resultats_v2" / "validation_plateforme_passerelle.json"
 CAPTEUR = "JENA-01"
 N_LATENCE, N_WARMUP = 50, 5
 
@@ -53,15 +58,19 @@ def step(t):
 
 
 def main():
-    res = {"date": datetime.now().isoformat(timespec="seconds")}
+    res = {"date": datetime.now().isoformat(timespec="seconds"), "via": GATEWAY + " (api-gateway)"}
 
-    step("1. Santé des services")
+    step("1. Santé de la passerelle et des services")
     sante = {}
-    for name, url in [("observation", OBS + "/actuator/health"), ("prediction", PRED + "/actuator/health"),
-                      ("alertes", ALERT + "/actuator/health"), ("ai-inference", AI + "/health")]:
-        code, b = call("GET", url)
-        sante[name] = (b or {}).get("status") if code == 200 else f"HTTP {code}"
-        print(f"{name:14s} {sante[name]}")
+    code, b = call("GET", GATEWAY + "/actuator/health")
+    sante["api-gateway"] = (b or {}).get("status") if code == 200 else f"HTTP {code}"
+    code, etat = call("GET", GATEWAY + "/api/platform/status")
+    etat = etat if code == 200 and isinstance(etat, dict) else {}
+    for name, service in [("observation", "observation-service"), ("prediction", "prediction-service"),
+                          ("alertes", "environment-alert-service"), ("ai-inference", "ai-inference")]:
+        sante[name] = etat.get(service, f"HTTP {code}")
+    for name, v in sante.items():
+        print(f"{name:14s} {v}")
     res["sante"] = sante
     if any(v != "UP" for v in sante.values()):
         raise SystemExit("Tous les services doivent être UP.")
