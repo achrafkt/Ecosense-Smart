@@ -8,7 +8,10 @@ Routes :
   POST /predict/batch  une prévision par heure d'émission sur une série (calcul en lot, démonstration)
   GET  /health         état du service et modèles chargés
   GET  /models         configuration exportée par le notebook
+
+Au démarrage, s'enregistre dans Eureka sous le nom ai-inference (app/discovery.py, EUREKA_ENABLED=false pour désactiver).
 """
+import asyncio
 import os
 import sys
 import time
@@ -25,6 +28,8 @@ from pydantic import BaseModel, ConfigDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ecosense_inference import EcoSensePredictor, InputError, calendar_features  # noqa: E402
+
+from app import discovery  # noqa: E402
 
 MODEL_DIR = Path(os.getenv("MODEL_DIR", Path(__file__).resolve().parent.parent / "models"))
 
@@ -43,7 +48,12 @@ async def lifespan(app: FastAPI):
     cfg = json.loads((MODEL_DIR / "preprocessing.json").read_text(encoding="utf-8"))
     for name in cfg["models"]:
         PREDICTORS[name] = EcoSensePredictor(MODEL_DIR, name)
+    # annuaire Eureka : en tâche de fond, une fois les modèles chargés ; un échec n'empêche pas le démarrage
+    inscription = asyncio.create_task(discovery.register())
     yield
+    if not inscription.done():
+        inscription.cancel()
+    await discovery.deregister()
     PREDICTORS.clear()
 
 
