@@ -1,0 +1,74 @@
+{
+  "rabbit_version": "3.13.7",
+  "users": [
+    {
+      "name": "ecosense-admin",
+      "password_hash": "XzMxXp5hjeVri1zOWMrv7Pqmg4bk2owR7Atr5jFGUkVYuASf",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": [
+        "administrator"
+      ]
+    },
+    {
+      "name": "observation-service",
+      "password_hash": "YW9we4fLaLG5mouQhIC3CmYY01+drah5pbOBqZiea+bS6b5J",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "prediction-service",
+      "password_hash": "qsDiuZacqo7gkOVtkbkJmeEwUtGkoTAlfPhNLwUGPY/Mk5nm",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "environment-alert-service",
+      "password_hash": "7txOV17oo6vZEHSG4wG6jntfMQauMYUuoexF1k8jf9+yYcRa",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "api-gateway",
+      "password_hash": "QfDVhwXQ0QTf6oU0AseYeRxdvm8KAcktCJosmJ1NeqJp/gmx",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": [
+        "monitoring"
+      ]
+    }
+  ],
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "ecosense-admin",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    },
+    {
+      "user": "observation-service",
+      "vhost": "/",
+      "configure": "^ecosense\\.events$",
+      "write": "^ecosense\\.events$",
+      "read": "^$"
+    },
+    {
+      "user": "prediction-service",
+      "vhost": "/",
+      "configure": "^ecosense\\.events$",
+      "write": "^ecosense\\.events$",
+      "read": "^$"
+    },
+    {
+      "user": "environment-alert-service",
+      "vhost": "/",
+      "configure": "^(ecosense\\.(events|dlx)|alert\\..*|notification\\.q)$",
+      "write": "^(ecosense\\.(events|dlx)|alert\\..*|notification\\.q)$",
+      "read": "^(ecosense\\.(events|dlx)|alert\\..*|notification\\.q)$"
+    }
+  ]
+}
