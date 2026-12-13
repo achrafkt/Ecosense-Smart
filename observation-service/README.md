@@ -21,7 +21,7 @@ Microservice Spring Boot d'EcoSense Smart : import, validation et exposition des
 
 | Cas | Traitement |
 |---|---|
-| Valeurs complètes et dans les plages physiques | stockée, `valide = true`, transmise au service d'alerte |
+| Valeurs complètes et dans les plages physiques | stockée, `valide = true`, publiée sur RabbitMQ (`observation.validated`) après commit |
 | Vent négatif (−9999 = panne) | vent, Wx et Wy mis à `null` |
 | Valeur manquante | stockée avec `valide = false` (le modèle comble au plus 3 h par report de la dernière valeur) |
 | Valeur hors plage (ex. température en kelvin) ou horodatage illisible | rejetée, signalée dans le bilan |
@@ -41,7 +41,9 @@ docker run -d --name ecosense-db -e POSTGRES_USER=ecosense -e POSTGRES_PASSWORD=
 mvn spring-boot:run
 ```
 
-Variables d'environnement : `DB_URL`, `DB_USER`, `DB_PASSWORD`, `ALERT_SERVICE_URL` (défaut `http://localhost:8083`), `ALERT_NOTIFY` (`false` tant que le service d'alerte n'existe pas), `CORS_ORIGINS`.
+Variables d'environnement : `DB_URL`, `DB_USER`, `DB_PASSWORD`, `SPRING_RABBITMQ_USERNAME` / `SPRING_RABBITMQ_PASSWORD`, `ALERT_NOTIFY` (`false` : aucune publication), `CORS_ORIGINS` ; le reste vient de `config-repo/observation-service*.yml`.
+
+Après chaque import, les mesures valides sont publiées sur l'échange `ecosense.events` (clé `observation.validated`, au plus 500 mesures par message, enveloppe `EventEnvelope` : `eventId`, `type`, `version`, `occurredAt`, `source`, `traceId`, `payload {capteurCode, importId, observations}`), une fois l'import validé en base. environment-alert-service les consomme (`alert.observations.q`).
 
 ## Tester
 

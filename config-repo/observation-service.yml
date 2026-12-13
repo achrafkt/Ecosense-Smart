@@ -1,21 +1,7 @@
 # observation-service — paramètres externalisés (profil par défaut)
 ecosense:
-  alert-service:
-    enabled: ${ALERT_NOTIFY:true}      # notification de environment-alert-service après un import
-    chunk-size: 500                    # mesures par appel POST /api/alerts/evaluate
+  events:
+    enabled: ${ALERT_NOTIFY:true}      # publication de observation.validated (RabbitMQ, échange ecosense.events)
+    chunk-size: 500                    # mesures au plus par message
   cors:
     allowed-origins: ${CORS_ORIGINS:*}
-
-spring:
-  cloud:
-    loadbalancer:
-      cache:
-        ttl: 5s                        # liste d'instances Eureka relue toutes les 5 s (redémarrages)
-    openfeign:
-      client:
-        config:
-          default:
-            connect-timeout: 2000
-            read-timeout: 10000
-          alertEvaluate:               # POST /api/alerts/evaluate (paquets de 500 mesures)
-            read-timeout: 120000
