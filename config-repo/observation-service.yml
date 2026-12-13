@@ -1,0 +1,18 @@
+# observation-service — paramètres externalisés (profil par défaut)
+ecosense:
+  alert-service:
+    enabled: ${ALERT_NOTIFY:true}      # notification de environment-alert-service après un import
+    chunk-size: 500                    # mesures par appel POST /api/alerts/evaluate
+  cors:
+    allowed-origins: ${CORS_ORIGINS:*}
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 10000
+          alertEvaluate:               # POST /api/alerts/evaluate (paquets de 500 mesures)
+            read-timeout: 120000

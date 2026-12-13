@@ -1,0 +1,23 @@
+# prediction-service — paramètres externalisés (profil par défaut)
+ecosense:
+  batch:
+    max-hours: ${ECOSENSE_BATCH_MAXHOURS:10000}   # étendue maximale d'un calcul en lot
+  cors:
+    allowed-origins: ${CORS_ORIGINS:*}
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 10000
+          observationSeries:           # GET /api/observations (fenêtre de 72 h ou intervalle du lot)
+            read-timeout: 120000
+          aiPredict:                   # ai-inference POST /predict
+            read-timeout: 10000
+          aiBatch:                     # ai-inference POST /predict/batch
+            read-timeout: 120000
+          alertReevaluate:             # environment-alert-service POST /api/alerts/reevaluate
+            read-timeout: 120000
