@@ -18,9 +18,28 @@ Auteurs : **Nouamane AABI**, **Achraf KARATI**.
 | `discovery-service` | Spring Cloud Netflix Eureka | Annuaire : les services (dont ai-inference) s'y enregistrent |
 | `config-server` | Spring Cloud Config (native) | Configuration externalisée, servie depuis `config-repo/` |
 | `api-gateway` | Spring Cloud Gateway | Point d'entrée unique `/api/**`, routage `lb://` via Eureka, CORS, `X-Correlation-Id` |
+| `rabbitmq` | RabbitMQ 3.13 (management, prometheus) | Événements asynchrones entre services (échange `ecosense.events`) |
 
-Les appels de service à service passent par **OpenFeign**, résolus par leur nom dans Eureka. Ordre de
-démarrage : postgres → discovery-service → config-server → services (et ai-inference) → api-gateway → frontend.
+Les lectures de service à service passent par **OpenFeign**, résolues par leur nom dans Eureka ; les notifications
+passent par **RabbitMQ** (Spring AMQP). Ordre de démarrage : postgres, rabbitmq → discovery-service → config-server
+→ services (et ai-inference) → api-gateway → frontend.
+
+### Événements (RabbitMQ)
+
+Enveloppe commune `EventEnvelope` : `eventId` (UUID), `type`, `version` (1), `occurredAt`, `source`, `traceId`
+(`X-Correlation-Id` de la passerelle), `payload` ; JSON, messages persistants, publiés **après commit**.
+
+| Type (clé de routage) | Émetteur | Payload | Consommateur |
+|---|---|---|---|
+| `observation.validated` | observation-service, après un import | `capteurCode`, `importId`, `observations` (≤ 500) | `alert.observations.q` : évaluation des règles |
+| `prediction.created` | prediction-service, prévision à la demande | `previsionId`, `capteurCode`, `modele`, `dateEmission`, `latenceTotaleMs` | — |
+| `prediction.batch.completed` | prediction-service, après un lot | `capteurCode`, `modele`, `debut`, `fin`, `nbPrevisions` | `alert.predictions.q` : réévaluation asynchrone (GRU) |
+| `alert.raised`, `alert.acknowledged` | environment-alert-service | l'alerte (`AlerteDto`) | `notification.q` (futur service de notification) |
+
+Topologie déclarée par Spring AMQP : échange topic `ecosense.events`, échange direct `ecosense.dlx` ; chaque file
+consommée a sa `<file>.dlq`. Consommateurs : 3 tentatives (1 s puis 2 s), puis rejet vers la DLQ ; un message rejoué
+ne recrée pas d'alerte (contrainte d'unicité `uk_alerte`). Un utilisateur RabbitMQ par service
+(`rabbitmq/definitions.json`, généré par `rabbitmq/generate_definitions.py`).
 
 ## Modèles
 
@@ -52,10 +71,12 @@ docker compose up -d --build
 | Annuaire Eureka | http://localhost:8761 |
 | config-server | http://localhost:8888/{service}/{profil}, ex. `/prediction-service/docker` |
 | PostgreSQL | localhost:5432 |
+| RabbitMQ (management) | http://localhost:15672 (`ecosense-admin` / `ecosense-admin-dev`) ; AMQP 5672 ; métriques Prometheus http://localhost:15692/metrics |
 
 Les services métier et ai-inference ne publient plus de port vers l'hôte. Pour le débogage :
 `cp docker-compose.override.yml.example docker-compose.override.yml` (ports 8081, 8082, 8083, 8000).
-`mvn verify` à la racine construit et teste tous les modules Java.
+`mvn verify` à la racine construit et teste tous les modules Java (tests d'intégration RabbitMQ par Testcontainers,
+ignorés si Docker est indisponible).
 
 ## Scénario de démonstration
 
@@ -71,7 +92,21 @@ Sur une base vide (`docker compose down -v` puis `docker compose up --build -d`)
 python scripts/validation_plateforme.py
 ```
 
-Le script (bibliothèque standard uniquement) passe par la passerelle (http://localhost:8080), enchaîne import, prévisions en lot, détection et mesure de latence, puis écrit `docs/resultats_v2/validation_plateforme_passerelle.json` (résultats avant passerelle : `validation_plateforme.json`). Résultats via la passerelle :
+Le script (bibliothèque standard uniquement) passe par la passerelle (http://localhost:8080), enchaîne import, prévisions en lot, détection et mesure de latence, attend la consommation des messages RabbitMQ (API de management), vérifie idempotence et DLQ, puis écrit `docs/resultats_v3/validation_plateforme_rabbitmq.json` (sprints précédents : `docs/resultats_v2/validation_plateforme.json` et `validation_plateforme_passerelle.json`). Résultats avec RabbitMQ (sprint 3.2) :
+
+| Étape | Résultat |
+|---|---|
+| Import de `jena_test_avec_anomalies.csv` | 10 519 lignes importées sur 10 520, 75 incomplètes, 1 rejetée ; 10 444 mesures valides publiées en 21 messages `observation.validated`, consommés 4,6 s après la réponse |
+| Prévisions GRU en lot | 10 234 prévisions, 214 fenêtres ignorées ; réponse `reevaluationAlertes: {"mode": "asynchrone"}` sans attendre la réévaluation (5 alertes à la réponse), puis 336 alertes 8,8 s plus tard |
+| Détection | pics de température 10/10, pics d'humidité 5/5, pression figée 5/5 (délai 4 h) ; 331 `ECART_PREVISION` + 5 `CAPTEUR_FIGE` |
+| Idempotence | même message `observation.validated` (49 mesures) publié deux fois : 336 alertes avant et après |
+| Message invalide | rejeté après 3 tentatives vers `alert.observations.q.dlq` (`x-death` : `rejected`) |
+| `notification.q` | 336 événements `alert.raised` |
+
+Les durées (lot : 46 s ; latence `POST /api/predictions` : médiane 215 ms, modèle seul 7,7 ms) ont été mesurées sur un
+poste plus chargé qu'au sprint 3.1 (le modèle seul y était 2 fois plus rapide) : elles ne sont pas comparables d'un passage à l'autre.
+
+Résultats via la passerelle, avant RabbitMQ (sprint 3.1) :
 
 | Étape | Résultat |
 |---|---|
@@ -97,7 +132,8 @@ Exposés par api-gateway (port 8080) :
 | GET, PUT | `/api/alerts/**`, `/api/rules/**` | environment-alert-service |
 
 Appels internes, non exposés par la passerelle (404) : `POST /api/alerts/evaluate`, `POST /api/alerts/reevaluate`
-(environment-alert-service) et `POST /predict`, `POST /predict/batch` (ai-inference).
+(environment-alert-service, conservés pour un usage manuel ; le flux normal passe par RabbitMQ) et `POST /predict`,
+`POST /predict/batch` (ai-inference). `GET /api/platform/status` (passerelle) : état des services et de rabbitmq.
 
 ## Structure
 
@@ -109,6 +145,7 @@ Ecosense-Smart/
 ├── config-server/              # Spring Cloud Config Server (8888)
 ├── config-repo/                # configuration externalisée (<service>.yml, <service>-docker.yml)
 ├── api-gateway/                # Spring Cloud Gateway (8080)
+├── rabbitmq/                   # rabbitmq.conf, enabled_plugins, definitions.json (utilisateurs)
 ├── observation-service/        # Spring Boot
 ├── prediction-service/         # Spring Boot
 ├── environment-alert-service/  # Spring Boot (alert_thresholds.json)
