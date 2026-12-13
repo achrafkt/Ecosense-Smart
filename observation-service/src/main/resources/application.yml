@@ -24,10 +24,6 @@ spring:
       max-file-size: 30MB
       max-request-size: 30MB
 
-# adresses des autres services (remplacées par Eureka + OpenFeign à l'étape suivante)
-ecosense:
-  alert-service:
-    url: ${ALERT_SERVICE_URL:http://localhost:8083}
 
 eureka:
   client:

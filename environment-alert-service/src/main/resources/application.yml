@@ -16,12 +16,6 @@ spring:
       ddl-auto: update
     open-in-view: false
 
-# adresses des autres services (remplacées par Eureka + OpenFeign à l'étape suivante)
-ecosense:
-  observation-service:
-    url: ${OBSERVATION_SERVICE_URL:http://localhost:8081}
-  prediction-service:
-    url: ${PREDICTION_SERVICE_URL:http://localhost:8082}
 
 eureka:
   client:

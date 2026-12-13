@@ -1,11 +1,10 @@
 package ma.emsi.ecosense.prediction.client;
 
+import feign.FeignException;
+import ma.emsi.ecosense.prediction.client.feign.AlertFeignClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -16,22 +15,18 @@ public class AlertClient {
 
     private static final Logger log = LoggerFactory.getLogger(AlertClient.class);
 
-    private final RestClient client;
+    private final AlertFeignClient feign;
 
-    public AlertClient(RestClient alertRestClient) {
-        this.client = alertRestClient;
+    public AlertClient(AlertFeignClient feign) {
+        this.feign = feign;
     }
 
     public Map<String, Object> reevaluer(String capteurCode, LocalDateTime debut, LocalDateTime fin) {
         try {
-            Map<String, Object> r = client.post().uri(u -> u.path("/api/alerts/reevaluate")
-                            .queryParam("capteurCode", capteurCode)
-                            .queryParam("debut", ObservationClient.ISO.format(debut))
-                            .queryParam("fin", ObservationClient.ISO.format(fin)).build())
-                    .retrieve().body(new ParameterizedTypeReference<Map<String, Object>>() {
-                    });
+            Map<String, Object> r = feign.reevaluer(capteurCode, ObservationClient.ISO.format(debut),
+                    ObservationClient.ISO.format(fin));
             return r == null ? Map.of() : r;
-        } catch (RestClientException e) {
+        } catch (FeignException e) {
             log.warn("Réévaluation des alertes impossible : {}", e.getMessage());
             return Map.of("erreur", "environment-alert-service injoignable");
         }

@@ -20,14 +20,6 @@ spring:
         jdbc.batch_size: 1000
         order_inserts: true
 
-# adresses des autres services (remplacées par Eureka + OpenFeign à l'étape suivante)
-ecosense:
-  observation-service:
-    url: ${OBSERVATION_SERVICE_URL:http://localhost:8081}
-  ai-inference:
-    url: ${AI_INFERENCE_URL:http://localhost:8000}
-  alert-service:
-    url: ${ALERT_SERVICE_URL:http://localhost:8083}
 
 eureka:
   client:

@@ -6,10 +6,3 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
-ecosense:
-  observation-service:
-    url: http://localhost:65535
-  ai-inference:
-    url: http://localhost:65535
-  alert-service:
-    url: http://localhost:65535
