@@ -1,0 +1,17 @@
+# Débogage : publie les ports des services métier et d'ai-inference vers l'hôte (accès direct, sans passerelle).
+#   cp docker-compose.override.yml.example docker-compose.override.yml
+#   docker compose up -d
+# docker compose lit automatiquement docker-compose.override.yml (fichier ignoré par git).
+services:
+  observation-service:
+    ports:
+      - "8081:8081"
+  prediction-service:
+    ports:
+      - "8082:8082"
+  environment-alert-service:
+    ports:
+      - "8083:8083"
+  ai-inference:
+    ports:
+      - "8000:8000"
