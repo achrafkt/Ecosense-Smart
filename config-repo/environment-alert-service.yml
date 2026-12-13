@@ -6,6 +6,13 @@ ecosense:
     ecart-mode: ${ECART_MODE:QUANTILES}      # QUANTILES (règle B) ou K_RMSE (règle A)
   cors:
     allowed-origins: ${CORS_ORIGINS:*}
+  events:
+    enabled: true                      # publication de alert.raised / alert.acknowledged (ecosense.events)
+    retry:                             # consommateurs : 3 tentatives, 1 s puis 2 s, puis rejet -> DLQ
+      max-attempts: 3
+      initial-interval-ms: 1000
+      multiplier: 2.0
+      max-interval-ms: 10000
 
 spring:
   cloud:

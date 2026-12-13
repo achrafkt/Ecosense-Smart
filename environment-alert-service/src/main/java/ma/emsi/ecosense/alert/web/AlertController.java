@@ -25,13 +25,13 @@ public class AlertController {
         this.service = service;
     }
 
-    @Operation(summary = "Évalue une liste de mesures (appelé par observation-service après un import)")
+    @Operation(summary = "Évalue une liste de mesures (usage manuel interne ; flux normal : événement observation.validated)")
     @PostMapping("/evaluate")
     public EvaluationResultDto evaluer(@RequestBody List<ObservationDto> mesures) {
         return service.evaluer(mesures);
     }
 
-    @Operation(summary = "Réévalue un intervalle en relisant mesures et prévisions (après un calcul de prévisions)")
+    @Operation(summary = "Réévalue un intervalle (usage manuel interne ; flux normal : événement prediction.batch.completed)")
     @PostMapping("/reevaluate")
     public EvaluationResultDto reevaluer(
             @RequestParam(defaultValue = "JENA-01") String capteurCode,
