@@ -21,6 +21,19 @@ Les observations ont le format d'observation-service : `horodatage` (fin de l'he
 
 Erreurs **422** : historique insuffisant, heures non consécutives, valeur hors plage physique (erreur d'unité), valeurs manquantes au-delà de 3 h, modèle inconnu. En lot, les fenêtres concernées sont ignorées et comptées dans `skipped`.
 
+## Annuaire Eureka
+
+Au démarrage (une fois les modèles chargés), le service s'enregistre dans Eureka sous le nom **`ai-inference`**
+(`app/discovery.py`, py-eureka-client) ; prediction-service le résout par ce nom (OpenFeign). L'enregistrement
+tourne en tâche de fond : un annuaire absent ne bloque pas le démarrage.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `EUREKA_ENABLED` | `true` | `false` : pas d'enregistrement (les tests le désactivent dans `tests/conftest.py`) |
+| `EUREKA_SERVER` | `http://localhost:8761/eureka/` | adresse de l'annuaire |
+| `EUREKA_INSTANCE_HOST` | nom de la machine | nom d'hôte annoncé (docker-compose : `ai-inference`) |
+| `EUREKA_INSTANCE_PORT` | `8000` | port annoncé |
+
 ## Lancer et tester
 
 ```bash
