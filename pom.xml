@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Agrégateur : `mvn verify` à la racine construit et teste tous les modules.
+     Chaque module garde spring-boot-starter-parent comme parent (images Docker construites module par module). -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>ma.emsi.ecosense</groupId>
+    <artifactId>ecosense-smart</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <name>ecosense-smart</name>
+
+    <modules>
+        <module>discovery-service</module>
+        <module>observation-service</module>
+        <module>prediction-service</module>
+        <module>environment-alert-service</module>
+    </modules>
+</project>
