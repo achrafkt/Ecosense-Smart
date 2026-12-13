@@ -1,0 +1,21 @@
+# environment-alert-service — paramètres externalisés (profil par défaut)
+ecosense:
+  thresholds:
+    path: ${THRESHOLDS_PATH:file:config/alert_thresholds.json}
+  alert:
+    ecart-mode: ${ECART_MODE:QUANTILES}      # QUANTILES (règle B) ou K_RMSE (règle A)
+  cors:
+    allowed-origins: ${CORS_ORIGINS:*}
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 10000
+          observationSeries:           # GET /api/observations?debut&fin (réévaluation d'une période)
+            read-timeout: 120000
+          predictionValues:            # GET /api/predictions/values (réévaluation d'une période)
+            read-timeout: 120000

@@ -1,0 +1,20 @@
+server:
+  port: ${SERVER_PORT:8888}
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          # dossier config-repo/ à la racine du dépôt ; monté en lecture seule dans le conteneur (/config-repo)
+          search-locations: ${CONFIG_REPO_LOCATION:file:../config-repo/}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

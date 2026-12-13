@@ -1,0 +1,4 @@
+# api-gateway — profil docker
+eureka:
+  instance:
+    prefer-ip-address: true

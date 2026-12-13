@@ -1,0 +1,4 @@
+# observation-service — profil docker
+eureka:
+  instance:
+    prefer-ip-address: true            # adresse joignable sur le réseau compose (le nom d'hôte est l'id du conteneur)

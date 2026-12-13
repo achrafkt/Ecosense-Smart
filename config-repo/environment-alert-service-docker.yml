@@ -1,0 +1,8 @@
+# environment-alert-service — profil docker
+ecosense:
+  thresholds:
+    path: ${THRESHOLDS_PATH:file:/app/config/alert_thresholds.json}
+
+eureka:
+  instance:
+    prefer-ip-address: true
