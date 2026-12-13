@@ -1,15 +1,17 @@
 package ma.emsi.ecosense.prediction.service;
 
 import ma.emsi.ecosense.prediction.client.AiClient;
-import ma.emsi.ecosense.prediction.client.AlertClient;
 import ma.emsi.ecosense.prediction.client.ObservationClient;
 import ma.emsi.ecosense.prediction.domain.*;
 import ma.emsi.ecosense.prediction.dto.*;
+import ma.emsi.ecosense.prediction.events.PredictionEvents;
+import ma.emsi.ecosense.prediction.events.TraceContext;
 import ma.emsi.ecosense.prediction.repository.PrevisionRepository;
 import ma.emsi.ecosense.prediction.repository.ValeurPrevueRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,20 +34,20 @@ public class PredictionService {
     private final ValeurPrevueRepository valeurs;
     private final ObservationClient observations;
     private final AiClient ai;
-    private final AlertClient alertes;
+    private final ApplicationEventPublisher evenements;
     private final int lotMaxHeures;
     private final TransactionTemplate tx;
     private final JdbcTemplate jdbc;
 
     public PredictionService(PrevisionRepository previsions, ValeurPrevueRepository valeurs,
-                             ObservationClient observations, AiClient ai, AlertClient alertes,
+                             ObservationClient observations, AiClient ai, ApplicationEventPublisher evenements,
                              @Value("${ecosense.batch.max-hours:10000}") int lotMaxHeures,
                              PlatformTransactionManager txManager, JdbcTemplate jdbc) {
         this.previsions = previsions;
         this.valeurs = valeurs;
         this.observations = observations;
         this.ai = ai;
-        this.alertes = alertes;
+        this.evenements = evenements;
         this.lotMaxHeures = lotMaxHeures;
         this.tx = new TransactionTemplate(txManager);
         this.jdbc = jdbc;
@@ -85,15 +87,18 @@ public class PredictionService {
                 r.latencyMs() == null ? null : r.latencyMs().get("model"), totalMs);
         r.predictions().forEach(v -> p.ajouter(Variable.valueOf(v.variableCode()), v.horizonH(), v.targetTime(), v.value()));
         Prevision saved = previsions.save(p);
+        // relayé vers RabbitMQ (prediction.created) après commit par PredictionEventPublisher
+        evenements.publishEvent(new PredictionEvents.PrevisionCreee(saved.getId(), capteur, modele.name(),
+                r.issuedAt(), totalMs, TraceContext.current()));
         log.info("Prévision {} {} émise à {} : {} ms de bout en bout", capteur, modele, r.issuedAt(), Math.round(totalMs));
         return PrevisionDto.from(saved, true);
     }
 
     /**
-     * Calcule une prévision par heure d'émission de [debut, fin] (remplace les prévisions existantes de la période),
-     * puis demande au service d'alerte de réévaluer les instants visés à 1 h.
-     * Les prévisions sont enregistrées dans une transaction validée AVANT la réévaluation : le service d'alerte
-     * les relit par HTTP (GET /api/predictions/values) et ne verrait pas des données non commitées.
+     * Calcule une prévision par heure d'émission de [debut, fin] (remplace les prévisions existantes de la période).
+     * Si reevaluer, publie prediction.batch.completed APRÈS le commit de la transaction : environment-alert-service
+     * réévalue alors de façon asynchrone les instants visés à 1 h (il relit les prévisions par
+     * GET /api/predictions/values, d'où la publication après commit). La réponse n'attend pas cette réévaluation.
      */
     public BatchResultDto lot(String capteur, ModeleIA modele, LocalDateTime debut, LocalDateTime fin, boolean reevaluer) {
         if (debut.isAfter(fin)) throw new IllegalArgumentException("debut doit précéder fin");
@@ -115,18 +120,23 @@ public class PredictionService {
             f.predictions().forEach(v -> p.ajouter(Variable.valueOf(v.variableCode()), v.horizonH(), v.targetTime(), v.value()));
             batch.add(p);
         }
+        String traceId = TraceContext.current();
         tx.executeWithoutResult(s -> {
             previsions.deleteValeurs(capteur, modele, debut, fin);
             previsions.deletePrevisions(capteur, modele, debut, fin);
             previsions.saveAll(batch);
+            if (reevaluer) {   // prediction.batch.completed, publié après commit par PredictionEventPublisher
+                evenements.publishEvent(new PredictionEvents.LotTermine(capteur, modele.name(), debut, fin,
+                        r.forecastsCount(), traceId));
+            }
         });
         analyserTables();
         double totalMs = (System.nanoTime() - t0) / 1e6;
         log.info("Lot {} {} [{} ; {}] : {} prévisions, {} fenêtres ignorées, {} ms", capteur, modele, debut, fin,
                 r.forecastsCount(), r.skipped(), Math.round(totalMs));
 
-        Map<String, Object> reeval = reevaluer && modele == ModeleIA.GRU
-                ? alertes.reevaluer(capteur, debut.plusHours(1), fin.plusHours(1)) : null;
+        // la réévaluation (règles d'écart, prévisions GRU) se fait côté environment-alert-service, sans attente ici
+        Map<String, Object> reeval = reevaluer && modele == ModeleIA.GRU ? Map.of("mode", "asynchrone") : null;
         return new BatchResultDto(capteur, modele, debut, fin, r.windows(), r.forecastsCount(), r.skipped(),
                 latModele, totalMs, reeval);
     }

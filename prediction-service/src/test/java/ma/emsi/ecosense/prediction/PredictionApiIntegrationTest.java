@@ -1,7 +1,6 @@
 package ma.emsi.ecosense.prediction;
 
 import ma.emsi.ecosense.prediction.client.AiClient;
-import ma.emsi.ecosense.prediction.client.AlertClient;
 import ma.emsi.ecosense.prediction.client.ObservationClient;
 import ma.emsi.ecosense.prediction.dto.AiDtos;
 import ma.emsi.ecosense.prediction.dto.ObservationDto;
@@ -49,8 +48,6 @@ class PredictionApiIntegrationTest {
     private ObservationClient observations;
     @MockBean
     private AiClient ai;
-    @MockBean
-    private AlertClient alertes;
 
     private static List<ObservationDto> serie(int n) {
         List<ObservationDto> l = new ArrayList<>();
