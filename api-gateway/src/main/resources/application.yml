@@ -1,0 +1,36 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://config-server:8888}
+  cloud:
+    gateway:
+      # routes : GatewayRoutes (Java, pour exclure /api/alerts/evaluate et /api/alerts/reevaluate)
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origins: ${ecosense.cors.allowed-origins:http://localhost:3000}
+            allowed-methods: GET,POST,PUT,DELETE,OPTIONS
+            allowed-headers: "*"
+            exposed-headers: X-Correlation-Id
+            max-age: 3600
+      default-filters:
+        # les services ajoutent aussi leurs en-têtes CORS : on garde ceux de la passerelle
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials Vary, RETAIN_FIRST
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+  instance:
+    lease-renewal-interval-in-seconds: 10
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

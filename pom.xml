@@ -15,6 +15,7 @@
     <modules>
         <module>discovery-service</module>
         <module>config-server</module>
+        <module>api-gateway</module>
         <module>observation-service</module>
         <module>prediction-service</module>
         <module>environment-alert-service</module>
