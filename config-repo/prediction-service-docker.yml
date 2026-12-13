@@ -1,0 +1,9 @@
+# prediction-service — profil docker
+ecosense:
+  batch:
+    # le lot de démonstration couvre ~10 450 h (limite par défaut : 10 000)
+    max-hours: ${ECOSENSE_BATCH_MAXHOURS:12000}
+
+eureka:
+  instance:
+    prefer-ip-address: true

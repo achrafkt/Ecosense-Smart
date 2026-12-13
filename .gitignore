@@ -33,3 +33,6 @@ xgboost.json
 # Node
 node_modules/
 dist/
+
+# Surcharge locale de docker compose (voir docker-compose.override.yml.example)
+docker-compose.override.yml

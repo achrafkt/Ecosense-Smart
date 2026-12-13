@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: observation-service
+  config:
+    # configuration externalisée : config-repo/<service>.yml et <service>-docker.yml
+    import: optional:configserver:${CONFIG_SERVER_URL:http://config-server:8888}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/obs_db}
     username: ${DB_USER:ecosense}
@@ -21,13 +24,14 @@ spring:
       max-file-size: 30MB
       max-request-size: 30MB
 
-ecosense:
-  alert-service:
-    url: ${ALERT_SERVICE_URL:http://localhost:8083}
-    enabled: ${ALERT_NOTIFY:true}
-    chunk-size: 500
-  cors:
-    allowed-origins: ${CORS_ORIGINS:*}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    registry-fetch-interval-seconds: 5
+  instance:
+    lease-renewal-interval-in-seconds: 10
 
 management:
   endpoints:

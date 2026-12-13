@@ -1,0 +1,11 @@
+# api-gateway — paramètres externalisés (profil par défaut)
+ecosense:
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
+
+spring:
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 2000
+        response-timeout: 300s         # un calcul en lot + réévaluation dure ~30 s sur le jeu de démonstration

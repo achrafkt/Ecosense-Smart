@@ -8,5 +8,4 @@ spring:
       ddl-auto: create-drop
 ecosense:
   alert-service:
-    url: http://localhost:65535
     enabled: false

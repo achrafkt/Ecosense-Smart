@@ -1,5 +1,5 @@
 // EcoSense Smart — tableau de bord (vanilla JS + Chart.js).
-// Les API sont appelées via le proxy nginx : /obs, /pred, /alert, /ai.
+// Les API sont appelées via le proxy nginx /api/ -> api-gateway:8080 (routage Eureka vers les services).
 const CAPTEUR = () => document.getElementById("capteur").value || "JENA-01";
 const VARS = [
   { key: "T", field: "temperature", code: "TEMPERATURE", label: "Température", unit: "°C" },
@@ -48,11 +48,12 @@ function setResult(id, html, error = false) {
 
 // ---------------------------------------------------------------- état des services
 async function status() {
-  const svc = [["observation", "/obs/actuator/health"], ["prediction", "/pred/actuator/health"],
-               ["alertes", "/alert/actuator/health"], ["ai-inference", "/ai/health"]];
-  const out = await Promise.all(svc.map(async ([n, u]) => {
-    try { const b = await api(u); return [n, b.status === "UP"]; } catch { return [n, false]; }
-  }));
+  // état publié par la passerelle d'après l'annuaire Eureka (ai-inference n'est pas exposé directement)
+  const svc = [["observation", "observation-service"], ["prediction", "prediction-service"],
+               ["alertes", "environment-alert-service"], ["ai-inference", "ai-inference"]];
+  let etat = {};
+  try { etat = await api("/api/platform/status"); } catch { /* passerelle indisponible */ }
+  const out = svc.map(([n, id]) => [n, etat[id] === "UP"]);
   $("status").innerHTML = out.map(([n, ok]) => `<span class="pill ${ok ? "up" : "down"}">${n}</span>`).join("");
 }
 
@@ -72,7 +73,7 @@ $("importForm").addEventListener("submit", async (e) => {
   setResult("importResult", "Import en cours…");
   try {
     const fd = new FormData(); fd.append("file", $("csvFile").files[0]);
-    const r = await api(`/obs/api/data/import?capteurCode=${encodeURIComponent(CAPTEUR())}`, { method: "POST", body: fd });
+    const r = await api(`/api/data/import?capteurCode=${encodeURIComponent(CAPTEUR())}`, { method: "POST", body: fd });
     setResult("importResult", `<b>${r.nbImportees}</b> mesures stockées (dont ${r.nbIncompletes} incomplètes), `
       + `<b>${r.nbRejetees}</b> rejetées, ${r.nbDoublons} doublons sur ${r.nbLignes} lignes.`
       + (r.erreurs.length ? `<br>${r.erreurs.slice(0, 5).join("<br>")}` : ""));
@@ -83,13 +84,13 @@ $("importForm").addEventListener("submit", async (e) => {
 
 async function loadSeries() {
   const h = $("hours").value, fin = inputTime("endTime");
-  let url = `/obs/api/observations?capteurCode=${encodeURIComponent(CAPTEUR())}&heures=${h}`;
+  let url = `/api/observations?capteurCode=${encodeURIComponent(CAPTEUR())}&heures=${h}`;
   if (fin) url += `&fin=${fin}`;
   const obs = await api(url);
   if (!obs.length) return;
   const debut = obs[0].horodatage, end = obs[obs.length - 1].horodatage;
   let alerts = [];
-  try { alerts = await api(`/alert/api/alerts?capteurCode=${encodeURIComponent(CAPTEUR())}&debut=${debut}&fin=${end}&limite=2000`); } catch { /* service d'alerte indisponible */ }
+  try { alerts = await api(`/api/alerts?capteurCode=${encodeURIComponent(CAPTEUR())}&debut=${debut}&fin=${end}&limite=2000`); } catch { /* service d'alerte indisponible */ }
   const labels = obs.map((o) => label(o.horodatage));
   for (const v of VARS) {
     const al = new Set(alerts.filter((a) => a.variable === v.code).map((a) => a.horodatage.slice(0, 16)));
@@ -106,12 +107,12 @@ $("refresh").addEventListener("click", () => loadSeries().catch((e) => alert(e.m
 async function predict(modele, fin) {
   const body = { capteurCode: CAPTEUR(), modele };
   if (fin) body.fin = fin;
-  return api("/pred/api/predictions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return api("/api/predictions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 async function showForecasts(preds) {
   const emission = preds[0].dateEmission;
-  const obs = await api(`/obs/api/observations?capteurCode=${encodeURIComponent(CAPTEUR())}&heures=96&fin=${addHours(emission, 24)}`);
+  const obs = await api(`/api/observations?capteurCode=${encodeURIComponent(CAPTEUR())}&heures=96&fin=${addHours(emission, 24)}`);
   const times = []; for (let h = -71; h <= 24; h++) times.push(addHours(emission, h));
   const byTime = Object.fromEntries(obs.map((o) => [o.horodatage.slice(0, 16), o]));
   for (const v of VARS) {
@@ -156,7 +157,7 @@ $("compareBtn").addEventListener("click", async (e) => {
 $("batchBtn").addEventListener("click", async (e) => {
   e.target.disabled = true; setResult("batchResult", "Calcul en cours, patientez…");
   try {
-    const r = await api(`/pred/api/predictions/batch?capteurCode=${encodeURIComponent(CAPTEUR())}&modele=GRU`
+    const r = await api(`/api/predictions/batch?capteurCode=${encodeURIComponent(CAPTEUR())}&modele=GRU`
       + `&debut=${inputTime("batchStart")}&fin=${inputTime("batchEnd")}&reevaluer=true`, { method: "POST" });
     const re = r.reevaluationAlertes || {};
     setResult("batchResult", `<b>${r.previsions}</b> prévisions (${r.ignorees} fenêtres ignorées) en ${fmt(r.latenceTotaleMs / 1000, 1)} s · `
@@ -168,17 +169,17 @@ $("batchBtn").addEventListener("click", async (e) => {
 
 // ---------------------------------------------------------------- alertes
 async function refreshBadge() {
-  try { const s = await api("/alert/api/alerts/stats"); $("badge").textContent = s.parStatut.OUVERTE || ""; } catch { /* ignore */ }
+  try { const s = await api("/api/alerts/stats"); $("badge").textContent = s.parStatut.OUVERTE || ""; } catch { /* ignore */ }
 }
 
 async function loadAlerts() {
-  const s = await api("/alert/api/alerts/stats");
+  const s = await api("/api/alerts/stats");
   const card = (v, l) => `<div class="stat"><div class="v">${v ?? 0}</div><div class="l">${l}</div></div>`;
   $("stats").innerHTML = card(s.total, "alertes au total") + card(s.parStatut.OUVERTE, "ouvertes")
     + card(s.parSeverite.CRITIQUE, "critiques") + card(s.parType.ECART_PREVISION, "écarts à la prévision")
     + card(s.parType.CAPTEUR_FIGE, "capteurs figés") + card(s.parType.DEPASSEMENT_SEUIL, "dépassements de seuil");
   $("badge").textContent = s.parStatut.OUVERTE || "";
-  let url = "/alert/api/alerts?limite=300";
+  let url = "/api/alerts?limite=300";
   if ($("fStatut").value) url += `&statut=${$("fStatut").value}`;
   if ($("fType").value) url += `&type=${$("fType").value}`;
   const list = await api(url);
@@ -191,7 +192,7 @@ async function loadAlerts() {
       <td>${a.statut === "OUVERTE" ? `<button class="secondary" onclick="ack(${a.id})">Acquitter</button>` : "✓"}</td></tr>`).join("")
     + "</table>";
 }
-async function ack(id) { await api(`/alert/api/alerts/${id}/ack`, { method: "PUT" }); loadAlerts(); }
+async function ack(id) { await api(`/api/alerts/${id}/ack`, { method: "PUT" }); loadAlerts(); }
 window.ack = ack;
 $("alertRefresh").addEventListener("click", () => loadAlerts().catch((e) => alert(e.message)));
 $("fStatut").addEventListener("change", () => loadAlerts());
@@ -199,14 +200,14 @@ $("fType").addEventListener("change", () => loadAlerts());
 
 // ---------------------------------------------------------------- règles
 async function loadRules() {
-  const rules = await api("/alert/api/rules");
+  const rules = await api("/api/rules");
   $("rulesTable").innerHTML = `<table><tr><th>Variable</th><th>Type</th><th class="num">Horizon</th><th class="num">Seuil min</th>
     <th class="num">Seuil max</th><th class="num">Durée</th><th>Description</th><th>Active</th></tr>`
     + rules.map((r) => `<tr><td>${r.variable}</td><td>${r.type}</td><td class="num">${r.horizonH ?? "—"}</td>
       <td class="num">${fmt(r.seuilMin, 3)}</td><td class="num">${fmt(r.seuilMax, 3)}</td><td class="num">${r.dureeH ?? "—"}</td>
       <td>${r.description}</td><td>${r.active ? "oui" : "non"}</td></tr>`).join("") + "</table>";
 }
-$("reloadRules").addEventListener("click", async () => { await api("/alert/api/rules/reload", { method: "POST" }); loadRules(); });
+$("reloadRules").addEventListener("click", async () => { await api("/api/rules/reload", { method: "POST" }); loadRules(); });
 
 // ---------------------------------------------------------------- démarrage
 status(); setInterval(status, 15000);
