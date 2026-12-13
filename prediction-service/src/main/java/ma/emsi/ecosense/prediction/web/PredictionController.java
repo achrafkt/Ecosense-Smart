@@ -31,7 +31,8 @@ public class PredictionController {
         return service.predire(req == null ? new PredictionRequestDto(null, null, null) : req);
     }
 
-    @Operation(summary = "Prévisions en lot : une par heure d'émission de [debut, fin], puis réévaluation des alertes")
+    @Operation(summary = "Prévisions en lot : une par heure d'émission de [debut, fin] ; si reevaluer, "
+            + "prediction.batch.completed déclenche la réévaluation asynchrone des alertes")
     @PostMapping("/batch")
     public BatchResultDto lot(@RequestParam(defaultValue = "JENA-01") String capteurCode,
                               @RequestParam(defaultValue = "GRU") ModeleIA modele,
