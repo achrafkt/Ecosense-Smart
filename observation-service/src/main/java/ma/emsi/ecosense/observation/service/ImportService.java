@@ -7,11 +7,14 @@ import ma.emsi.ecosense.observation.domain.ImportBatch;
 import ma.emsi.ecosense.observation.domain.Observation;
 import ma.emsi.ecosense.observation.dto.ImportReportDto;
 import ma.emsi.ecosense.observation.dto.ObservationDto;
+import ma.emsi.ecosense.observation.events.ObservationEvents;
+import ma.emsi.ecosense.observation.events.TraceContext;
 import ma.emsi.ecosense.observation.repository.CapteurRepository;
 import ma.emsi.ecosense.observation.repository.ImportBatchRepository;
 import ma.emsi.ecosense.observation.repository.ObservationRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,12 +32,15 @@ public class ImportService {
     private final CapteurRepository capteurs;
     private final ObservationRepository observations;
     private final ImportBatchRepository imports;
+    private final ApplicationEventPublisher evenements;
     private final CsvObservationParser parser = new CsvObservationParser();
 
-    public ImportService(CapteurRepository capteurs, ObservationRepository observations, ImportBatchRepository imports) {
+    public ImportService(CapteurRepository capteurs, ObservationRepository observations, ImportBatchRepository imports,
+                         ApplicationEventPublisher evenements) {
         this.capteurs = capteurs;
         this.observations = observations;
         this.imports = imports;
+        this.evenements = evenements;
     }
 
     @Transactional
@@ -81,6 +87,9 @@ public class ImportService {
 
         List<ObservationDto> mesuresValides = sauvees.stream().filter(Observation::isValide)
                 .sorted(Comparator.comparing(Observation::getHorodatage)).map(ObservationDto::from).toList();
+        // relayé vers RabbitMQ (observation.validated, paquets de 500) après commit par ObservationEventPublisher
+        evenements.publishEvent(new ObservationEvents.ImportValide(capteurCode, batch.getId(), mesuresValides,
+                TraceContext.current()));
         return new ImportResult(ImportReportDto.from(batch, erreurs), mesuresValides);
     }
 }
