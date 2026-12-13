@@ -6,3 +6,8 @@ ecosense:
 eureka:
   instance:
     prefer-ip-address: true
+
+spring:
+  rabbitmq:
+    host: rabbitmq                     # identifiants : SPRING_RABBITMQ_USERNAME / _PASSWORD (docker-compose)
+    port: 5672

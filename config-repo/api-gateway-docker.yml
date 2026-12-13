@@ -2,3 +2,7 @@
 eureka:
   instance:
     prefer-ip-address: true
+
+ecosense:
+  rabbitmq:
+    management-url: http://rabbitmq:15672   # identifiants : ECOSENSE_RABBITMQ_USERNAME / _PASSWORD

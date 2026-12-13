@@ -2,3 +2,8 @@
 eureka:
   instance:
     prefer-ip-address: true            # adresse joignable sur le réseau compose (le nom d'hôte est l'id du conteneur)
+
+spring:
+  rabbitmq:
+    host: rabbitmq                     # identifiants : SPRING_RABBITMQ_USERNAME / _PASSWORD (docker-compose)
+    port: 5672
