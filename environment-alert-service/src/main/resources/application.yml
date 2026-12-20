@@ -47,7 +47,25 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,circuitbreakers,retries
+  endpoint:
+    health:
+      show-details: always             # état des disjoncteurs ; port non publié (réseau interne)
+
+resilience4j:
+  retry:
+    configs:
+      lecture:                         # GET rejouables : 1 appel + 2 nouvelles tentatives, 500 ms puis 1 s
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exception-predicate: ma.emsi.ecosense.alert.client.LectureRejouable
+    instances:
+      observationService:              # GET /api/observations (client.ObservationClient)
+        base-config: lecture
+      predictionValues:                # GET /api/predictions/values (client.PredictionClient)
+        base-config: lecture
 
 springdoc:
   swagger-ui:

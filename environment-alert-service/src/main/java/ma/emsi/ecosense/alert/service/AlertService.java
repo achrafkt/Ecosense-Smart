@@ -93,7 +93,16 @@ public class AlertService {
                 .map(r -> r.getHorizonH() == null ? 1 : r.getHorizonH()).collect(Collectors.toSet());
         Map<AlertEngine.Key, PredictionValueDto> map = new HashMap<>();
         for (int h : horizons) {
-            for (PredictionValueDto p : predictions.valeurs(capteurCode, debut, fin, h)) {
+            List<PredictionValueDto> valeurs;
+            try {
+                valeurs = predictions.valeurs(capteurCode, debut, fin, h);
+            } catch (PredictionClient.PrevisionsIndisponiblesException e) {
+                // mode dégradé : les règles PLAGE_PHYSIQUE, DEPASSEMENT_SEUIL et CAPTEUR_FIGE restent appliquées
+                log.warn("Prévisions indisponibles, règle ECART omise ({} [{} ; {}], horizon {} h) : {}",
+                        capteurCode, debut, fin, h, e.getMessage());
+                return Map.of();
+            }
+            for (PredictionValueDto p : valeurs) {
                 if (p.cible() != null && p.variable() != null) {
                     map.put(new AlertEngine.Key(p.cible(), p.variable(), h), p);   // la plus récente l'emporte
                 }

@@ -51,7 +51,37 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,circuitbreakers,retries
+  endpoint:
+    health:
+      show-details: always             # état des disjoncteurs ; port non publié (réseau interne)
+  health:
+    circuitbreakers:
+      enabled: true
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      aiInference:                     # prediction-service -> ai-inference (client.AiClient)
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20        # fenêtre des 20 derniers appels
+        minimum-number-of-calls: 10    # taux d'échec calculé à partir de 10 appels
+        failure-rate-threshold: 50     # ouvert à 50 % d'échecs
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true          # /actuator/health (components.circuitBreakers)
+        allow-health-indicator-to-fail: false    # ouvert : signalé, sans rendre le service DOWN
+        record-exceptions: ma.emsi.ecosense.prediction.service.UpstreamException
+        ignore-exceptions: ma.emsi.ecosense.prediction.service.InputRejectedException   # 422 : pas une panne
+  retry:
+    instances:
+      observationService:              # GET /api/observations (client.ObservationClient)
+        max-attempts: 3                # 1 appel + 2 nouvelles tentatives
+        wait-duration: 500ms           # 500 ms puis 1 s
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exception-predicate: ma.emsi.ecosense.prediction.client.LectureRejouable
 
 springdoc:
   swagger-ui:
