@@ -11,6 +11,7 @@ spring:
           # clés publiques lues à la demande (pas d'appel à Keycloak au démarrage) ; émetteur vérifié
           jwk-set-uri: ${ecosense.keycloak.jwk-set-uri}
           issuer-uri: ${ecosense.keycloak.issuer}
+          audiences: ${ecosense.keycloak.audience}   # aud exigée (mapper d'audience des clients Keycloak)
       client:
         registration:
           ecosense-services:             # appels OpenFeign sortants (security.FeignOAuth2Config)
@@ -56,6 +57,7 @@ ecosense:
   security:
     enabled: true                      # false : aucune vérification (tests existants, sans Keycloak)
   keycloak:                            # profil docker : config-repo/application-docker.yml
+    audience: ecosense-api
     issuer: http://localhost:8180/realms/ecosense
     jwk-set-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/certs
     token-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/token

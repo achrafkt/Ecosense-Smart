@@ -1,6 +1,6 @@
 """Vérification des jetons (AUTH_ENABLED=true) : JWKS servi localement, jetons RS256 signés dans le test.
 
-401 sans jeton / jeton invalide, expiré, mal signé ou d'un autre émetteur ; 403 sans le rôle SERVICE ;
+401 sans jeton / jeton invalide, expiré, mal signé, d'un autre émetteur ou sans l'audience ecosense-api ; 403 sans le rôle SERVICE ;
 200 avec un jeton SERVICE ; /health toujours public.
 """
 import json
@@ -62,10 +62,12 @@ def client(serveur_jwks):
     security._client_jwks.cache_clear()
 
 
-def jeton(roles=("SERVICE",), emetteur=ISSUER, expire_dans=300, cle=CLE, kid="kc-1"):
+def jeton(roles=("SERVICE",), emetteur=ISSUER, expire_dans=300, cle=CLE, kid="kc-1", aud=("ecosense-api", "account")):
     maintenant = int(time.time())
     claims = {"iss": emetteur, "sub": "service-account-ecosense-services", "azp": "ecosense-services",
               "iat": maintenant, "exp": maintenant + expire_dans, "realm_access": {"roles": list(roles)}}
+    if aud is not None:
+        claims["aud"] = list(aud)
     return jwt.encode(claims, cle, algorithm="RS256", headers={"kid": kid})
 
 
@@ -110,6 +112,8 @@ def test_role_insuffisant_403(client, corps):
     ("mal signé", lambda: jeton(cle=AUTRE_CLE)),
     ("clé inconnue", lambda: jeton(kid="autre")),
     ("pas un JWT", lambda: "abc.def.ghi"),
+    ("sans audience", lambda: jeton(aud=None)),
+    ("autre audience", lambda: jeton(aud=("account",))),
 ])
 def test_jeton_invalide_401(client, corps, cas, j):
     assert client.post("/predict", json=corps, headers=entete(j())).status_code == 401, cas

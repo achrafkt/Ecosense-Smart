@@ -147,6 +147,7 @@ services:
       AUTH_ENABLED: "true"
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/ecosense/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://localhost:8180/realms/ecosense
+      KEYCLOAK_AUDIENCE: ecosense-api                  # audience exigée (aud), comme pour la passerelle et les services
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
