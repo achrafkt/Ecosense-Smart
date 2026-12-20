@@ -107,7 +107,8 @@ class GatewaySecurityMatrixTest {
         web.get().uri("/api/alerts").exchange().expectStatus().isUnauthorized()
                 .expectHeader().valueEquals("WWW-Authenticate", "Bearer");
         assertThat(SERVICES.recus).isEmpty();                           // rien n'a atteint les services
-        web.get().uri("/actuator/health").exchange().expectStatus().isOk();
+        // actuator sur le port de management (8090, non publié) : rien sur le port public de la passerelle
+        web.get().uri("/actuator/prometheus").exchange().expectStatus().isNotFound();
         web.get().uri("/api/platform/status").exchange().expectStatus().isOk()   // interroge keycloak et rabbitmq
                 .expectBody().jsonPath("$.keycloak").exists().jsonPath("$.rabbitmq").exists();
     }

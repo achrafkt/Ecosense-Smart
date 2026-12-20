@@ -10,6 +10,8 @@ pydantic>=2.6
 py-eureka-client>=0.11,<1
 # vérification des jetons Keycloak (RS256, JWKS), voir app/security.py
 PyJWT[crypto]>=2.8,<3
+# métriques Prometheus : GET /metrics (réseau interne), voir app/main.py
+prometheus-fastapi-instrumentator>=8,<9
 # tests
 pytest>=8
 httpx>=0.27

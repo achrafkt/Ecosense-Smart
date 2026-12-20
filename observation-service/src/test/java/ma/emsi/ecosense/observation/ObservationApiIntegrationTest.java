@@ -1,5 +1,6 @@
 package ma.emsi.ecosense.observation;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -10,6 +11,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,6 +24,12 @@ class ObservationApiIntegrationTest {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private MeterRegistry metriques;
+
+    private double importees(String statut) {
+        return metriques.get("ecosense.observations.imported").tag("statut", statut).counter().count();
+    }
 
     private static String csv() {
         StringBuilder sb = new StringBuilder(
@@ -38,12 +46,17 @@ class ObservationApiIntegrationTest {
     @Test
     void import_puisSerieDe72Heures() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "test.csv", "text/csv", csv().getBytes(StandardCharsets.UTF_8));
+        double valides = importees("valide"), rejetees = importees("rejetee"), doublons = importees("doublon");
         mvc.perform(multipart("/api/data/import").file(file).param("capteurCode", "TEST-01"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.nbLignes").value(82))
                 .andExpect(jsonPath("$.nbImportees").value(80))
                 .andExpect(jsonPath("$.nbRejetees").value(1))
                 .andExpect(jsonPath("$.nbDoublons").value(1));
+        // compteur Micrometer ecosense.observations.imported (tag statut)
+        assertThat(importees("valide") - valides).isEqualTo(80);
+        assertThat(importees("rejetee") - rejetees).isEqualTo(1);
+        assertThat(importees("doublon") - doublons).isEqualTo(1);
 
         mvc.perform(get("/api/observations").param("capteurCode", "TEST-01"))
                 .andExpect(status().isOk())

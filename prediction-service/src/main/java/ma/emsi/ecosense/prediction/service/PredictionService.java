@@ -8,6 +8,9 @@ import ma.emsi.ecosense.prediction.events.PredictionEvents;
 import ma.emsi.ecosense.prediction.events.TraceContext;
 import ma.emsi.ecosense.prediction.repository.PrevisionRepository;
 import ma.emsi.ecosense.prediction.repository.ValeurPrevueRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +22,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,11 +42,17 @@ public class PredictionService {
     private final int lotMaxHeures;
     private final TransactionTemplate tx;
     private final JdbcTemplate jdbc;
+    private final MeterRegistry metriques;
+
+    /** Durée de bout en bout côté service (lecture des mesures + ai-inference), par modèle et source (DEMANDE, LOT). */
+    public static final String METRIQUE_LATENCE = "ecosense.prediction.latency";
+    /** Prévisions archivées (une par heure d'émission), par modèle et source. */
+    public static final String METRIQUE_CREEES = "ecosense.predictions.created";
 
     public PredictionService(PrevisionRepository previsions, ValeurPrevueRepository valeurs,
                              ObservationClient observations, AiClient ai, ApplicationEventPublisher evenements,
                              @Value("${ecosense.batch.max-hours:10000}") int lotMaxHeures,
-                             PlatformTransactionManager txManager, JdbcTemplate jdbc) {
+                             PlatformTransactionManager txManager, JdbcTemplate jdbc, MeterRegistry metriques) {
         this.previsions = previsions;
         this.valeurs = valeurs;
         this.observations = observations;
@@ -51,6 +61,17 @@ public class PredictionService {
         this.lotMaxHeures = lotMaxHeures;
         this.tx = new TransactionTemplate(txManager);
         this.jdbc = jdbc;
+        this.metriques = metriques;
+    }
+
+    private void mesurer(ModeleIA modele, SourcePrevision source, double dureeMs, int nbPrevisions) {
+        Timer.builder(METRIQUE_LATENCE).description("Latence d'une prévision (service, bout en bout)")
+                .tag("modele", modele.name()).tag("source", source.name())
+                .publishPercentileHistogram().minimumExpectedValue(Duration.ofMillis(1))
+                .maximumExpectedValue(Duration.ofMinutes(2))
+                .register(metriques).record(Duration.ofNanos(Math.round(dureeMs * 1e6)));
+        Counter.builder(METRIQUE_CREEES).description("Prévisions archivées").tag("modele", modele.name())
+                .tag("source", source.name()).register(metriques).increment(nbPrevisions);
     }
 
     /**
@@ -87,6 +108,7 @@ public class PredictionService {
                 r.latencyMs() == null ? null : r.latencyMs().get("model"), totalMs);
         r.predictions().forEach(v -> p.ajouter(Variable.valueOf(v.variableCode()), v.horizonH(), v.targetTime(), v.value()));
         Prevision saved = previsions.save(p);
+        mesurer(modele, SourcePrevision.DEMANDE, totalMs, 1);
         // relayé vers RabbitMQ (prediction.created) après commit par PredictionEventPublisher
         evenements.publishEvent(new PredictionEvents.PrevisionCreee(saved.getId(), capteur, modele.name(),
                 r.issuedAt(), totalMs, TraceContext.current()));
@@ -132,6 +154,7 @@ public class PredictionService {
         });
         analyserTables();
         double totalMs = (System.nanoTime() - t0) / 1e6;
+        mesurer(modele, SourcePrevision.LOT, totalMs, r.forecastsCount());
         log.info("Lot {} {} [{} ; {}] : {} prévisions, {} fenêtres ignorées, {} ms", capteur, modele, debut, fin,
                 r.forecastsCount(), r.skipped(), Math.round(totalMs));
 

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
@@ -52,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@AutoConfigureObservability(tracing = false)   // /actuator/prometheus actif (désactivé par défaut en test)
 class ResilienceTest {
 
     private static final Request REQ = Request.create(Request.HttpMethod.POST, "http://ai-inference/predict",
@@ -167,5 +169,12 @@ class ResilienceTest {
         // statut global sans importance ici (pas de broker RabbitMQ pendant les tests)
         mvc.perform(get("/actuator/health"))
                 .andExpect(jsonPath("$.components.circuitBreakers.details.aiInference.details.state").value("CLOSED"));
+    }
+
+    @Test
+    void prometheusExposeLEtatDuDisjoncteur() throws Exception {
+        mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*resilience4j_circuitbreaker_state\\{[^}]*name=\"aiInference\"[^}]*state=\"closed\"\\} 1\\.0.*")));
     }
 }

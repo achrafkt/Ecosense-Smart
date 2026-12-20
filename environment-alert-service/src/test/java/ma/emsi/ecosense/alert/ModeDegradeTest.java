@@ -1,6 +1,7 @@
 package ma.emsi.ecosense.alert;
 
 import feign.Request;
+import io.micrometer.core.instrument.MeterRegistry;
 import feign.RetryableException;
 import ma.emsi.ecosense.alert.client.feign.ObservationFeignClient;
 import ma.emsi.ecosense.alert.client.feign.PredictionFeignClient;
@@ -46,6 +47,14 @@ class ModeDegradeTest {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private MeterRegistry metriques;
+
+    private double alertesCreees(String type, String severite, String variable) {
+        var c = metriques.find("ecosense.alerts.created").tags("type", type, "severite", severite, "variable", variable)
+                .counter();
+        return c == null ? 0 : c.count();
+    }
     @MockBean
     private PredictionFeignClient predictions;
     @MockBean
@@ -63,12 +72,17 @@ class ModeDegradeTest {
         when(predictions.valeurs(anyString(), anyString(), anyString(), anyInt()))
                 .thenThrow(new RetryableException(-1, "Connection refused", Request.HttpMethod.GET, (Long) null, REQ));
 
+        double seuil = alertesCreees("DEPASSEMENT_SEUIL", "AVERTISSEMENT", "TEMPERATURE");
+        double plage = alertesCreees("PLAGE_PHYSIQUE", "CRITIQUE", "HUMIDITE");
         mvc.perform(post("/api/alerts/evaluate").contentType(MediaType.APPLICATION_JSON).content(MESURE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mesuresEvaluees").value(1))
                 .andExpect(jsonPath("$.previsionsDisponibles").value(0))
                 .andExpect(jsonPath("$.alertesCreees").value(2));
 
+        // compteur Micrometer ecosense.alerts.created (après commit), tags type / sévérité / variable
+        assertThat(alertesCreees("DEPASSEMENT_SEUIL", "AVERTISSEMENT", "TEMPERATURE") - seuil).isEqualTo(1);
+        assertThat(alertesCreees("PLAGE_PHYSIQUE", "CRITIQUE", "HUMIDITE") - plage).isEqualTo(1);
         verify(predictions, times(3)).valeurs(anyString(), anyString(), anyString(), anyInt());
         assertThat(sortie.getOut()).contains("WARN").contains("règle ECART omise");
         mvc.perform(get("/api/alerts").param("capteurCode", "DEGRADE-01"))
