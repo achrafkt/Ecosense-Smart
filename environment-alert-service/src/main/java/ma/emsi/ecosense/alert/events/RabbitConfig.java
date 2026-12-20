@@ -24,7 +24,8 @@ import static ma.emsi.ecosense.alert.events.Events.*;
  * <pre>
  * ecosense.events (topic) --observation.validated------> alert.observations.q --(rejet)--> ecosense.dlx --> alert.observations.q.dlq
  *                         --prediction.batch.completed--> alert.predictions.q  --(rejet)--> ecosense.dlx --> alert.predictions.q.dlq
- *                         --alert.*---------------------> notification.q (sans consommateur, futur service)
+ *                         --alert.*---------------------> notification.q (sans consommateur, futur service ;
+ *                                                         x-max-length=10000, x-overflow=drop-head)
  * </pre>
  * Consommateurs : 3 tentatives (backoff exponentiel 1 s x2), puis rejet sans remise en file -> DLQ.
  */
@@ -35,6 +36,12 @@ public class RabbitConfig {
         return QueueBuilder.durable(nom).deadLetterExchange(DLX).deadLetterRoutingKey(nom).build();
     }
 
+    /** Sans consommateur pour l'instant : bornée à 10 000 messages, les plus anciens sont supprimés au-delà. */
+    static Queue notificationQueue() {
+        return QueueBuilder.durable(Q_NOTIFICATIONS).maxLength(NOTIFICATION_MAX_LENGTH)
+                .overflow(QueueBuilder.Overflow.dropHead).build();
+    }
+
     @Bean
     public Declarables ecosenseTopology() {
         TopicExchange events = ExchangeBuilder.topicExchange(EXCHANGE).durable(true).build();
@@ -43,7 +50,7 @@ public class RabbitConfig {
         Queue pred = fileAvecDlq(Q_PREDICTIONS);
         Queue obsDlq = QueueBuilder.durable(Q_OBSERVATIONS + DLQ_SUFFIX).build();
         Queue predDlq = QueueBuilder.durable(Q_PREDICTIONS + DLQ_SUFFIX).build();
-        Queue notif = QueueBuilder.durable(Q_NOTIFICATIONS).build();
+        Queue notif = notificationQueue();
         return new Declarables(events, dlx, obs, pred, obsDlq, predDlq, notif,
                 BindingBuilder.bind(obs).to(events).with(OBSERVATION_VALIDATED),
                 BindingBuilder.bind(pred).to(events).with(PREDICTION_BATCH_COMPLETED),

@@ -19,6 +19,7 @@ public final class Events {
     public static final String Q_OBSERVATIONS = "alert.observations.q";
     public static final String Q_PREDICTIONS = "alert.predictions.q";
     public static final String Q_NOTIFICATIONS = "notification.q";   // sans consommateur (futur service)
+    public static final int NOTIFICATION_MAX_LENGTH = 10_000;          // x-max-length, x-overflow=drop-head
     public static final String DLQ_SUFFIX = ".dlq";
 
     /** Identifiant de type (__TypeId__) commun aux services, à la place du nom de classe Java. */

@@ -1,0 +1,20 @@
+{
+  "rabbit_version": "3.13.7",
+  "users": [
+    {"name": "ecosense-admin", "password": "${RABBITMQ_ADMIN_PASSWORD}", "tags": ["administrator"]},
+    {"name": "observation-service", "password": "${RABBITMQ_OBSERVATION_PASSWORD}", "tags": []},
+    {"name": "prediction-service", "password": "${RABBITMQ_PREDICTION_PASSWORD}", "tags": []},
+    {"name": "environment-alert-service", "password": "${RABBITMQ_ALERT_PASSWORD}", "tags": []},
+    {"name": "api-gateway", "password": "${RABBITMQ_GATEWAY_PASSWORD}", "tags": ["monitoring"]}
+  ],
+  "vhosts": [{"name": "/"}],
+  "permissions": [
+    {"user": "ecosense-admin", "vhost": "/", "configure": ".*", "write": ".*", "read": ".*"},
+    {"user": "observation-service", "vhost": "/", "configure": "^ecosense\\.events$", "write": "^ecosense\\.events$", "read": "^$"},
+    {"user": "prediction-service", "vhost": "/", "configure": "^ecosense\\.events$", "write": "^ecosense\\.events$", "read": "^$"},
+    {"user": "environment-alert-service", "vhost": "/",
+     "configure": "^(ecosense\\.(events|dlx)|alert\\..*|notification\\.q)$",
+     "write": "^(ecosense\\.(events|dlx)|alert\\..*|notification\\.q)$",
+     "read": "^(ecosense\\.(events|dlx)|alert\\..*|notification\\.q)$"}
+  ]
+}

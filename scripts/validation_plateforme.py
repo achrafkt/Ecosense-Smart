@@ -32,14 +32,26 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def charger_env(chemin=ROOT / ".env"):
+    """Secrets de la plateforme (.env, ignoré par git) ; les variables déjà définies l'emportent."""
+    if chemin.exists():
+        for ligne in chemin.read_text(encoding="utf-8").splitlines():
+            ligne = ligne.strip()
+            if ligne and not ligne.startswith("#") and "=" in ligne:
+                cle, val = ligne.split("=", 1)
+                os.environ.setdefault(cle.strip(), val.strip())
+
+
+charger_env()
 GATEWAY = "http://localhost:8080"
 OBS = PRED = ALERT = GATEWAY            # routes /api/data, /api/observations, /api/predictions, /api/alerts
 CSV_DEMO = ROOT / "data" / "jena_test_avec_anomalies.csv"
 OUT = ROOT / "docs" / "resultats_v3" / "validation_plateforme_rabbitmq.json"
 RABBIT_API = "http://localhost:15672/api"
 RABBIT_AUTH = "Basic " + base64.b64encode(
-    (os.getenv("RABBITMQ_ADMIN_USER", "ecosense-admin") + ":"
-     + os.getenv("RABBITMQ_ADMIN_PASSWORD", "ecosense-admin-dev")).encode()).decode()
+    (os.getenv("RABBITMQ_ADMIN_USER", "ecosense-admin") + ":" + os.environ["RABBITMQ_ADMIN_PASSWORD"]).encode()).decode()
 Q_OBS, Q_PRED, Q_NOTIF = "alert.observations.q", "alert.predictions.q", "notification.q"
 CAPTEUR = "JENA-01"
 N_LATENCE, N_WARMUP = 50, 5
