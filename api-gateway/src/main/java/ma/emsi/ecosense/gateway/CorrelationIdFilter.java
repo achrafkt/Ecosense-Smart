@@ -23,7 +23,7 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
         String recu = exchange.getRequest().getHeaders().getFirst(HEADER);
         String id = recu == null || recu.isBlank() ? UUID.randomUUID().toString() : recu;
         ServerWebExchange ex = recu == null || recu.isBlank()
-                ? exchange.mutate().request(r -> r.headers(h -> h.set(HEADER, id))).build()
+                ? RequestHeaders.avec(exchange, HEADER, id)
                 : exchange;
         ex.getResponse().beforeCommit(() -> {
             ex.getResponse().getHeaders().set(HEADER, id);

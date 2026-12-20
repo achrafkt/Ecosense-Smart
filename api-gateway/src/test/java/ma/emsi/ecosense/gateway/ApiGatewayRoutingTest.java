@@ -24,7 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Les trois services sont remplacés par un serveur HTTP local (découverte « simple », sans Eureka)
  * qui renvoie le nom du service visé et note les X-Correlation-Id reçus.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "ecosense.security.enabled=false")   // routage seul ; sécurité : GatewaySecurity*Test
 class ApiGatewayRoutingTest {
 
     private static final List<String> RECUS = new CopyOnWriteArrayList<>();
