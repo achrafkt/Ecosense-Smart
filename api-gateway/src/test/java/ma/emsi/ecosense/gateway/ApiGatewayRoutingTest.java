@@ -65,6 +65,7 @@ class ApiGatewayRoutingTest {
             r.add("spring.cloud.discovery.client.simple.instances." + s + "[0].uri", () -> uri);
         }
         r.add("ecosense.rabbitmq.management-url", () -> uri);
+        r.add("ecosense.rabbitmq.password", () -> "mot-de-passe-de-test");
     }
 
     @AfterAll
@@ -131,7 +132,7 @@ class ApiGatewayRoutingTest {
                 .jsonPath("$.observation-service").isEqualTo("UP")
                 .jsonPath("$.rabbitmq").isEqualTo("UP");
         String attendu = "Basic " + java.util.Base64.getEncoder()
-                .encodeToString("api-gateway:api-gateway-dev".getBytes(StandardCharsets.UTF_8));
+                .encodeToString("api-gateway:mot-de-passe-de-test".getBytes(StandardCharsets.UTF_8));
         assertThat(RECUS_RABBIT).contains(attendu);
         assertThat(RECUS).isEmpty();                                   // rien n'a été routé vers les services
     }

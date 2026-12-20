@@ -32,7 +32,7 @@ public class PlatformStatusController {
     public PlatformStatusController(DiscoveryClient discovery, WebClient.Builder builder,
                                     @Value("${ecosense.rabbitmq.management-url:http://localhost:15672}") String url,
                                     @Value("${ecosense.rabbitmq.username:api-gateway}") String utilisateur,
-                                    @Value("${ecosense.rabbitmq.password:api-gateway-dev}") String motDePasse) {
+                                    @Value("${ecosense.rabbitmq.password:}") String motDePasse) {
         this.discovery = discovery;
         this.rabbitManagement = builder.clone().baseUrl(url)
                 .defaultHeaders(h -> h.setBasicAuth(utilisateur, motDePasse)).build();
