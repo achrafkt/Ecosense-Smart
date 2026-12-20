@@ -24,7 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Les trois services sont remplacés par un serveur HTTP local (découverte « simple », sans Eureka)
  * qui renvoie le nom du service visé et note les X-Correlation-Id reçus.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "ecosense.security.enabled=false")   // routage seul ; sécurité : GatewaySecurity*Test
 class ApiGatewayRoutingTest {
 
     private static final List<String> RECUS = new CopyOnWriteArrayList<>();
@@ -37,6 +38,13 @@ class ApiGatewayRoutingTest {
             s.createContext("/api/health/checks/alarms", ex -> {   // API de management RabbitMQ
                 RECUS_RABBIT.add(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
                 byte[] b = "{\"status\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            });
+            s.createContext("/health/ready", ex -> {              // Keycloak, port de management
+                byte[] b = "{\"status\": \"UP\", \"checks\": []}".getBytes(StandardCharsets.UTF_8);
                 ex.getResponseHeaders().add("Content-Type", "application/json");
                 ex.sendResponseHeaders(200, b.length);
                 ex.getResponseBody().write(b);
@@ -65,6 +73,8 @@ class ApiGatewayRoutingTest {
             r.add("spring.cloud.discovery.client.simple.instances." + s + "[0].uri", () -> uri);
         }
         r.add("ecosense.rabbitmq.management-url", () -> uri);
+        r.add("ecosense.rabbitmq.password", () -> "mot-de-passe-de-test");
+        r.add("ecosense.keycloak.health-url", () -> uri + "/health/ready");
     }
 
     @AfterAll
@@ -129,9 +139,10 @@ class ApiGatewayRoutingTest {
         web.get().uri("/api/platform/status").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.ai-inference").isEqualTo("UP")
                 .jsonPath("$.observation-service").isEqualTo("UP")
-                .jsonPath("$.rabbitmq").isEqualTo("UP");
+                .jsonPath("$.rabbitmq").isEqualTo("UP")
+                .jsonPath("$.keycloak").isEqualTo("UP");
         String attendu = "Basic " + java.util.Base64.getEncoder()
-                .encodeToString("api-gateway:api-gateway-dev".getBytes(StandardCharsets.UTF_8));
+                .encodeToString("api-gateway:mot-de-passe-de-test".getBytes(StandardCharsets.UTF_8));
         assertThat(RECUS_RABBIT).contains(attendu);
         assertThat(RECUS).isEmpty();                                   // rien n'a été routé vers les services
     }

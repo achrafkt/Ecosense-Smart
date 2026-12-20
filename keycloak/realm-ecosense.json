@@ -1,0 +1,119 @@
+{
+  "realm": "ecosense",
+  "displayName": "EcoSense Smart",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {
+        "name": "OPERATEUR",
+        "description": "Consultation des mesures, prévisions et alertes ; prévision à la demande ; acquittement des alertes"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Opérateur, plus import des mesures, calcul en lot et gestion des règles",
+        "composite": true,
+        "composites": {
+          "realm": ["OPERATEUR"]
+        }
+      },
+      {
+        "name": "SERVICE",
+        "description": "Appels de service à service (OpenFeign, ai-inference, évaluation des alertes)"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "operateur",
+      "enabled": true,
+      "email": "operateur@ecosense.local",
+      "emailVerified": true,
+      "firstName": "Opérateur",
+      "lastName": "EcoSense",
+      "credentials": [
+        {"type": "password", "value": "${ECOSENSE_OPERATEUR_PASSWORD}", "temporary": false}
+      ],
+      "realmRoles": ["OPERATEUR"]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@ecosense.local",
+      "emailVerified": true,
+      "firstName": "Administrateur",
+      "lastName": "EcoSense",
+      "credentials": [
+        {"type": "password", "value": "${ECOSENSE_ADMIN_PASSWORD}", "temporary": false}
+      ],
+      "realmRoles": ["ADMIN"]
+    },
+    {
+      "username": "service-account-ecosense-services",
+      "enabled": true,
+      "serviceAccountClientId": "ecosense-services",
+      "realmRoles": ["SERVICE"]
+    },
+    {
+      "username": "service-account-ecosense-validation",
+      "enabled": true,
+      "serviceAccountClientId": "ecosense-validation",
+      "realmRoles": ["ADMIN", "SERVICE"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "ecosense-dashboard",
+      "name": "Tableau de bord EcoSense",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:3000",
+      "baseUrl": "/",
+      "redirectUris": ["http://localhost:3000/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*"
+      }
+    },
+    {
+      "clientId": "ecosense-services",
+      "name": "Services EcoSense (client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ECOSENSE_SERVICES_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "ecosense-validation",
+      "name": "Script de validation de la plateforme (client credentials)",
+      "enabled": true,
+      "publicClient": false,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ECOSENSE_VALIDATION_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ]
+}

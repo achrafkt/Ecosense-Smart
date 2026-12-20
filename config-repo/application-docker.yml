@@ -1,0 +1,8 @@
+# Commun à tous les services — profil docker
+# Keycloak est joint par le réseau compose (keycloak:8080) ; l'émetteur attendu (iss) reste celui du navigateur,
+# http://localhost:8180/realms/ecosense (KC_HOSTNAME), identique grâce à KC_HOSTNAME_BACKCHANNEL_DYNAMIC.
+ecosense:
+  keycloak:
+    issuer: http://localhost:8180/realms/ecosense
+    jwk-set-uri: http://keycloak:8080/realms/ecosense/protocol/openid-connect/certs
+    token-uri: http://keycloak:8080/realms/ecosense/protocol/openid-connect/token

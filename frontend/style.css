@@ -59,3 +59,12 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .stat .v { font-size: 24px; font-weight: 700; color: var(--green); }
 .stat .l { color: var(--muted); font-size: 12px; }
 footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+.header-right { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.user { display: flex; gap: 8px; align-items: center; padding-left: 16px; border-left: 1px solid var(--line); }
+.user[hidden] { display: none; }
+.user-name { font-weight: 600; }
+.role { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--green-light); color: var(--green); }
+.role.ADMIN { background: #fdf3e1; color: var(--warn); }
+/* actions réservées à ADMIN : masquées tant que le rôle n'est pas confirmé (l'API les refuse de toute façon) */
+body:not(.is-admin) .admin-only { display: none !important; }
+

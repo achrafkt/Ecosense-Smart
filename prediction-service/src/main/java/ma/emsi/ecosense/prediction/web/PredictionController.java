@@ -1,5 +1,7 @@
 package ma.emsi.ecosense.prediction.web;
 
+import ma.emsi.ecosense.prediction.security.KeycloakRoles;
+import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
 import ma.emsi.ecosense.prediction.domain.ModeleIA;
 import ma.emsi.ecosense.prediction.dto.BatchResultDto;
@@ -27,6 +29,7 @@ public class PredictionController {
     @Operation(summary = "Prévision à partir des 72 dernières heures (modèle GRU ou TRANSFORMER)")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public PrevisionDto predire(@RequestBody(required = false) PredictionRequestDto req) {
         return service.predire(req == null ? new PredictionRequestDto(null, null, null) : req);
     }
@@ -34,6 +37,7 @@ public class PredictionController {
     @Operation(summary = "Prévisions en lot : une par heure d'émission de [debut, fin] ; si reevaluer, "
             + "prediction.batch.completed déclenche la réévaluation asynchrone des alertes")
     @PostMapping("/batch")
+    @PreAuthorize(KeycloakRoles.ADMIN)
     public BatchResultDto lot(@RequestParam(defaultValue = "JENA-01") String capteurCode,
                               @RequestParam(defaultValue = "GRU") ModeleIA modele,
                               @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime debut,
@@ -43,12 +47,14 @@ public class PredictionController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public PrevisionDto get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @Operation(summary = "Dernières prévisions (sans le détail des valeurs)")
     @GetMapping
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public List<PrevisionDto> lister(@RequestParam(defaultValue = "JENA-01") String capteurCode,
                                      @RequestParam(required = false) ModeleIA modele,
                                      @RequestParam(defaultValue = "50") int limite) {
@@ -57,6 +63,7 @@ public class PredictionController {
 
     @Operation(summary = "Valeurs prévues dont l'instant cible est dans [debut, fin] (utilisé par le service d'alerte)")
     @GetMapping("/values")
+    @PreAuthorize(KeycloakRoles.OPERATEUR_OU_SERVICE)
     public List<PredictionValueDto> valeurs(@RequestParam(defaultValue = "JENA-01") String capteurCode,
                                             @RequestParam(defaultValue = "GRU") ModeleIA modele,
                                             @RequestParam(defaultValue = "1") int horizon,

@@ -1,0 +1,252 @@
+{
+  "date": "2026-12-20T19:03:47",
+  "via": "http://localhost:8080 (api-gateway)",
+  "sante": {
+    "api-gateway": "UP",
+    "observation": "UP",
+    "prediction": "UP",
+    "alertes": "UP",
+    "ai-inference": "UP",
+    "rabbitmq": "UP",
+    "keycloak": "UP"
+  },
+  "import": {
+    "http": 201,
+    "duree_s": 7.5,
+    "bilan": {
+      "id": 1,
+      "nomFichier": "jena_test_avec_anomalies.csv",
+      "capteurCode": "JENA-01",
+      "dateImport": "2026-12-20T19:03:49.423210386",
+      "nbLignes": 10520,
+      "nbImportees": 10519,
+      "nbIncompletes": 75,
+      "nbRejetees": 1,
+      "nbDoublons": 0,
+      "erreurs": [
+        "ligne 2502 : hors plage physique : temperature=283.6267"
+      ]
+    },
+    "rabbitmq": {
+      "mesures_valides_publiees": 10444,
+      "messages_observation_validated": 21,
+      "consommes": 21,
+      "remis": 0,
+      "duree_consommation_s": 6.7,
+      "alertes_apres_import": 5
+    }
+  },
+  "lot": {
+    "http": 200,
+    "duree_s": 28.2,
+    "resultat": {
+      "capteurCode": "JENA-01",
+      "modele": "GRU",
+      "debut": "2015-10-23T16:00:00",
+      "fin": "2016-12-31T23:00:00",
+      "fenetres": 10448,
+      "previsions": 10234,
+      "ignorees": 214,
+      "latenceModeleMs": 5005.3,
+      "latenceTotaleMs": 28137.368685,
+      "reevaluationAlertes": {
+        "mode": "asynchrone"
+      }
+    },
+    "rabbitmq": {
+      "alertes_a_la_reponse": 5,
+      "duree_reevaluation_asynchrone_s": 11.4,
+      "alertes_apres_reevaluation": 336
+    }
+  },
+  "detection": {
+    "pics_temperature": "10/10",
+    "pics_humidite": "5/5",
+    "pression_figee": "5/5",
+    "delai_capteur_fige_h": [
+      4,
+      4,
+      4,
+      4,
+      4
+    ],
+    "rejet_kelvin": true,
+    "alertes_total": 336,
+    "alertes_par_type": {
+      "ECART_PREVISION": 331,
+      "CAPTEUR_FIGE": 5
+    },
+    "alertes_hors_anomalies_injectees": 313,
+    "heures_evaluees": 10519,
+    "taux_alertes_hors_injection_pour_1000h": 29.76
+  },
+  "latence_ms": {
+    "appels": 50,
+    "materiel": "CPU (conteneur ai-inference, tensorflow-cpu)",
+    "client_mediane": 117.7,
+    "client_p95": 216.5,
+    "modele_mediane": 3.72,
+    "modele_p95": 7.91
+  },
+  "securite": {
+    "conforme": true,
+    "cas": [
+      {
+        "jeton": "sans jeton",
+        "requete": "GET /api/alerts",
+        "attendu": 401,
+        "obtenu": 401
+      },
+      {
+        "jeton": "jeton invalide",
+        "requete": "GET /api/alerts",
+        "attendu": 401,
+        "obtenu": 401
+      },
+      {
+        "jeton": "jeton SERVICE (ecosense-services)",
+        "requete": "GET /api/alerts",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/alerts",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/alerts/stats",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/rules",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "operateur",
+        "requete": "POST /api/data/import",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/data/imports",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "POST /api/predictions/batch",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "PUT /api/rules/1",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "POST /api/rules/reload",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "ADMIN (ecosense-validation)",
+        "requete": "GET /api/data/imports",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "ADMIN (ecosense-validation)",
+        "requete": "POST /api/alerts/evaluate",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "sans jeton",
+        "requete": "GET /api/platform/status",
+        "attendu": 200,
+        "obtenu": 200
+      }
+    ]
+  },
+  "rabbitmq": {
+    "idempotence": {
+      "mesures_rejouees": 49,
+      "messages": 2,
+      "alertes_avant": 336,
+      "alertes_apres": 336
+    },
+    "message_invalide": {
+      "delai_avant_dlq_s": 9.9,
+      "messages_en_dlq": 1,
+      "x_death": {
+        "raison": "rejected",
+        "file": "alert.observations.q",
+        "echange": "ecosense.events"
+      }
+    },
+    "ecosense_events": {
+      "publies": 416,
+      "routes": 361
+    },
+    "files": {
+      "alert.observations.q": {
+        "prets": 0,
+        "non_acquittes": 0,
+        "consommateurs": 1,
+        "publies": 24,
+        "acquittes": 23,
+        "remis": 0
+      },
+      "alert.predictions.q": {
+        "prets": 0,
+        "non_acquittes": 0,
+        "consommateurs": 1,
+        "publies": 1,
+        "acquittes": 1,
+        "remis": 0
+      },
+      "notification.q": {
+        "prets": 336,
+        "non_acquittes": 0,
+        "consommateurs": 0,
+        "publies": 336,
+        "acquittes": 0,
+        "remis": 0
+      },
+      "alert.observations.q.dlq": {
+        "prets": 1,
+        "non_acquittes": 0,
+        "consommateurs": 0,
+        "publies": 0,
+        "acquittes": 0,
+        "remis": 0
+      },
+      "alert.predictions.q.dlq": {
+        "prets": 0,
+        "non_acquittes": 0,
+        "consommateurs": 0,
+        "publies": 0,
+        "acquittes": 0,
+        "remis": 0
+      }
+    },
+    "notification_q_alert_events": 336,
+    "alertes_total": 336
+  },
+  "jeton_validation": {
+    "client": "ecosense-validation",
+    "duree_de_vie_s": 300,
+    "demandes": 1,
+    "renouvellements": [],
+    "marge_renouvellement_s": 60
+  }
+}

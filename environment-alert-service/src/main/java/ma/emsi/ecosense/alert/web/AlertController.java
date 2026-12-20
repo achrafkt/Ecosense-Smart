@@ -1,5 +1,7 @@
 package ma.emsi.ecosense.alert.web;
 
+import ma.emsi.ecosense.alert.security.KeycloakRoles;
+import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
 import ma.emsi.ecosense.alert.domain.StatutAlerte;
 import ma.emsi.ecosense.alert.domain.TypeRegle;
@@ -27,12 +29,14 @@ public class AlertController {
 
     @Operation(summary = "Évalue une liste de mesures (usage manuel interne ; flux normal : événement observation.validated)")
     @PostMapping("/evaluate")
+    @PreAuthorize(KeycloakRoles.SERVICE)
     public EvaluationResultDto evaluer(@RequestBody List<ObservationDto> mesures) {
         return service.evaluer(mesures);
     }
 
     @Operation(summary = "Réévalue un intervalle (usage manuel interne ; flux normal : événement prediction.batch.completed)")
     @PostMapping("/reevaluate")
+    @PreAuthorize(KeycloakRoles.SERVICE)
     public EvaluationResultDto reevaluer(
             @RequestParam(defaultValue = "JENA-01") String capteurCode,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime debut,
@@ -42,6 +46,7 @@ public class AlertController {
 
     @Operation(summary = "Liste filtrée des alertes, les plus récentes d'abord")
     @GetMapping
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public List<AlerteDto> lister(
             @RequestParam(required = false) StatutAlerte statut,
             @RequestParam(required = false) String capteurCode,
@@ -54,18 +59,21 @@ public class AlertController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public AlerteDto get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @Operation(summary = "Acquitte une alerte")
     @PutMapping("/{id}/ack")
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public AlerteDto acquitter(@PathVariable Long id) {
         return service.acquitter(id);
     }
 
     @Operation(summary = "Comptages par statut, type, sévérité et variable (tableau de bord)")
     @GetMapping("/stats")
+    @PreAuthorize(KeycloakRoles.OPERATEUR)
     public StatsDto stats() {
         return service.stats();
     }
