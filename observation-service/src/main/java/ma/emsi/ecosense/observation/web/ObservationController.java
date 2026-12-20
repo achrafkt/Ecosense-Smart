@@ -1,5 +1,7 @@
 package ma.emsi.ecosense.observation.web;
 
+import ma.emsi.ecosense.observation.security.KeycloakRoles;
+import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
 import ma.emsi.ecosense.observation.dto.CapteurDto;
 import ma.emsi.ecosense.observation.dto.ObservationDto;
@@ -22,12 +24,14 @@ public class ObservationController {
 
     @Operation(summary = "Une mesure par identifiant")
     @GetMapping("/observations/{id}")
+    @PreAuthorize(KeycloakRoles.OPERATEUR_OU_SERVICE)
     public ObservationDto get(@PathVariable Long id) {
         return queries.get(id);
     }
 
     @Operation(summary = "Série horaire d'un capteur : [debut, fin], ou les `heures` dernières heures jusqu'à `fin` (72 par défaut)")
     @GetMapping("/observations")
+    @PreAuthorize(KeycloakRoles.OPERATEUR_OU_SERVICE)
     public List<ObservationDto> serie(
             @RequestParam(defaultValue = "JENA-01") String capteurCode,
             @RequestParam(required = false) Integer heures,
@@ -38,6 +42,7 @@ public class ObservationController {
 
     @Operation(summary = "Liste des capteurs")
     @GetMapping("/capteurs")
+    @PreAuthorize(KeycloakRoles.OPERATEUR_OU_SERVICE)
     public List<CapteurDto> capteurs() {
         return queries.capteurs();
     }
