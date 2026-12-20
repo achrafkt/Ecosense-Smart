@@ -1,5 +1,7 @@
 package ma.emsi.ecosense.observation.web;
 
+import ma.emsi.ecosense.observation.security.KeycloakRoles;
+import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
 import ma.emsi.ecosense.observation.dto.ImportReportDto;
 import ma.emsi.ecosense.observation.service.ImportResult;
@@ -29,6 +31,7 @@ public class DataImportController {
     @Operation(summary = "Importe un CSV de mesures horaires (horodatage = fin de l'heure) ; les mesures valides "
             + "sont publiées (observation.validated, RabbitMQ) après commit")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(KeycloakRoles.ADMIN)
     public ResponseEntity<ImportReportDto> importer(@RequestParam("file") MultipartFile file,
                                                     @RequestParam(defaultValue = "JENA-01") String capteurCode)
             throws IOException {
@@ -39,6 +42,7 @@ public class DataImportController {
 
     @Operation(summary = "Historique des imports")
     @GetMapping("/imports")
+    @PreAuthorize(KeycloakRoles.ADMIN)
     public List<ImportReportDto> imports() {
         return queries.imports();
     }

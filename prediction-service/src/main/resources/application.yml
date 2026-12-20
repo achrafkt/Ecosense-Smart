@@ -4,6 +4,13 @@ server:
 spring:
   application:
     name: prediction-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # clés publiques lues à la demande (pas d'appel à Keycloak au démarrage) ; émetteur vérifié
+          jwk-set-uri: ${ecosense.keycloak.jwk-set-uri}
+          issuer-uri: ${ecosense.keycloak.issuer}
   config:
     # configuration externalisée : config-repo/<service>.yml et <service>-docker.yml
     import: optional:configserver:${CONFIG_SERVER_URL:http://config-server:8888}
@@ -38,3 +45,10 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+ecosense:
+  security:
+    enabled: true                      # false : aucune vérification (tests existants, sans Keycloak)
+  keycloak:                            # profil docker : config-repo/application-docker.yml
+    issuer: http://localhost:8180/realms/ecosense
+    jwk-set-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/certs

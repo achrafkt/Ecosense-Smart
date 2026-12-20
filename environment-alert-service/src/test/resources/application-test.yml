@@ -11,6 +11,8 @@ spring:
     hibernate:
       ddl-auto: create-drop
 ecosense:
+  security:
+    enabled: false      # tests existants ; sécurité : *SecurityTest
   events:
     enabled: false
   thresholds:
