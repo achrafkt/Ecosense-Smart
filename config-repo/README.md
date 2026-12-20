@@ -7,9 +7,11 @@ Servi par `config-server` (port 8888) : `GET /{service}/{profil}`, par exemple
 |---|---|
 | `<service>.yml` | valeurs par défaut (exécution locale) |
 | `<service>-docker.yml` | surcharges du profil `docker` (activé par `SPRING_PROFILES_ACTIVE=docker` dans docker-compose) |
+| `application-docker.yml` | commun à tous les services en profil `docker` : adresses Keycloak (JWKS et point de jeton par `keycloak:8080`, émetteur attendu `http://localhost:8180/realms/ecosense`) |
 
-Les secrets (identifiants PostgreSQL) **ne sont pas ici** : ils restent des variables d'environnement
-(`DB_USER`, `DB_PASSWORD`). Les espaces réservés `${VAR:défaut}` sont résolus par le service client :
+Les secrets (identifiants PostgreSQL et RabbitMQ, secret du client OAuth2 `ecosense-services`) **ne sont pas ici** :
+ce sont des variables d'environnement (`DB_PASSWORD`, `SPRING_RABBITMQ_PASSWORD`, `ECOSENSE_SERVICES_CLIENT_SECRET`)
+alimentées par le fichier `.env` à la racine (ignoré par git, modèle `.env.example`). Les espaces réservés `${VAR:défaut}` sont résolus par le service client :
 une variable d'environnement (ex. `ECART_MODE`, `ECOSENSE_BATCH_MAXHOURS`) reste donc prioritaire.
 
 Les adresses des services ne sont plus configurées : les clients OpenFeign les résolvent par leur nom

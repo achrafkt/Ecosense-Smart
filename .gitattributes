@@ -1,3 +1,5 @@
 # Fichiers montés ou exécutés dans des conteneurs Linux : fins de ligne LF quel que soit le poste
 rabbitmq/** text eol=lf
 *.sh text eol=lf
+# Bibliothèque tierce copiée telle quelle (keycloak-js) : octets inchangés, pas de conversion des fins de ligne
+frontend/vendor/** -text
