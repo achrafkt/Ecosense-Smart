@@ -1,5 +1,7 @@
 // EcoSense Smart — tableau de bord (vanilla JS + Chart.js).
 // Les API sont appelées via le proxy nginx /api/ -> api-gateway:8080 (routage Eureka vers les services).
+// Connexion obligatoire (Keycloak, client public ecosense-dashboard, Authorization Code + PKCE S256) : chaque appel
+// porte Authorization: Bearer <jeton> ; le jeton (5 min) est rafraîchi automatiquement.
 const CAPTEUR = () => document.getElementById("capteur").value || "JENA-01";
 const VARS = [
   { key: "T", field: "temperature", code: "TEMPERATURE", label: "Température", unit: "°C" },
@@ -18,8 +20,36 @@ const label = (iso) => iso.slice(5, 16).replace("T", " ");
 const addHours = (s, h) => new Date(new Date(s.slice(0, 19) + "Z").getTime() + h * 3600e3).toISOString().slice(0, 19);
 const inputTime = (id) => ($(id).value ? $(id).value + (($(id).value.length === 16) ? ":00" : "") : null);
 
+// ---------------------------------------------------------------- authentification (keycloak-js)
+const keycloak = new Keycloak({
+  url: window.ECOSENSE_KEYCLOAK_URL || `${location.protocol}//${location.hostname}:8180`,
+  realm: "ecosense",
+  clientId: "ecosense-dashboard",
+});
+const roles = () => keycloak.tokenParsed?.realm_access?.roles || [];
+const estAdmin = () => roles().includes("ADMIN");
+
+// jeton valable au moins 30 s de plus, sinon rafraîchi ; session expirée : retour à la page de connexion
+async function jeton() {
+  try { await keycloak.updateToken(30); } catch { await keycloak.login(); }
+  return keycloak.token;
+}
+keycloak.onTokenExpired = () => keycloak.updateToken(30).catch(() => keycloak.login());
+
+function afficherUtilisateur() {
+  const admin = estAdmin();
+  document.body.classList.toggle("is-admin", admin);
+  $("userName").textContent = keycloak.tokenParsed?.preferred_username || "";
+  $("userRole").textContent = admin ? "ADMIN" : "OPERATEUR";
+  $("userRole").className = `role ${admin ? "ADMIN" : "OPERATEUR"}`;
+  $("user").hidden = false;
+}
+$("logoutBtn").addEventListener("click", () => keycloak.logout({ redirectUri: `${location.origin}/` }));
+
 async function api(url, opts = {}) {
-  const r = await fetch(url, opts);
+  const headers = { ...(opts.headers || {}), Authorization: `Bearer ${await jeton()}` };
+  const r = await fetch(url, { ...opts, headers });
+  if (r.status === 401) { await keycloak.login(); }
   const text = await r.text();
   let body; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
   if (!r.ok) throw new Error((body && (body.detail || body.message)) || `${r.status} ${r.statusText}`);
@@ -203,15 +233,31 @@ $("fType").addEventListener("change", () => loadAlerts());
 // ---------------------------------------------------------------- règles
 async function loadRules() {
   const rules = await api("/api/rules");
+  // édition (activation / désactivation, PUT /api/rules/{id}) réservée à ADMIN
   $("rulesTable").innerHTML = `<table><tr><th>Variable</th><th>Type</th><th class="num">Horizon</th><th class="num">Seuil min</th>
-    <th class="num">Seuil max</th><th class="num">Durée</th><th>Description</th><th>Active</th></tr>`
+    <th class="num">Seuil max</th><th class="num">Durée</th><th>Description</th><th>Active</th><th class="admin-only"></th></tr>`
     + rules.map((r) => `<tr><td>${r.variable}</td><td>${r.type}</td><td class="num">${r.horizonH ?? "—"}</td>
       <td class="num">${fmt(r.seuilMin, 3)}</td><td class="num">${fmt(r.seuilMax, 3)}</td><td class="num">${r.dureeH ?? "—"}</td>
-      <td>${r.description}</td><td>${r.active ? "oui" : "non"}</td></tr>`).join("") + "</table>";
+      <td>${r.description}</td><td>${r.active ? "oui" : "non"}</td>
+      <td class="admin-only"><button class="secondary rule-edit" onclick="basculerRegle(${r.id}, ${!r.active})">${r.active ? "Désactiver" : "Activer"}</button></td></tr>`).join("")
+    + "</table>";
 }
+async function basculerRegle(id, active) {
+  try {
+    await api(`/api/rules/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active }) });
+    loadRules();
+  } catch (e) { alert(e.message); }
+}
+window.basculerRegle = basculerRegle;
 $("reloadRules").addEventListener("click", async () => { await api("/api/rules/reload", { method: "POST" }); loadRules(); });
 
-// ---------------------------------------------------------------- démarrage
-status(); setInterval(status, 15000);
-refreshBadge();
-loadSeries().catch(() => { /* aucune mesure encore importée */ });
+// ---------------------------------------------------------------- démarrage (après connexion)
+keycloak.init({ onLoad: "login-required", pkceMethod: "S256", checkLoginIframe: false })
+  .then((connecte) => {
+    if (!connecte) return keycloak.login();
+    afficherUtilisateur();
+    status(); setInterval(status, 15000);
+    refreshBadge();
+    loadSeries().catch(() => { /* aucune mesure encore importée */ });
+  })
+  .catch((e) => { document.body.innerHTML = `<p class="result error" style="padding:28px">Keycloak injoignable : ${e?.error || e}</p>`; });
