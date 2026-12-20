@@ -192,6 +192,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?voir .env.example}
       SPRING_RABBITMQ_USERNAME: prediction-service
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PREDICTION_PASSWORD:?voir .env.example}
+      ECOSENSE_SERVICES_CLIENT_SECRET: ${ECOSENSE_SERVICES_CLIENT_SECRET:?voir .env.example}   # OpenFeign -> Keycloak
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health || exit 1"]
       <<: *java-healthcheck
@@ -214,6 +215,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?voir .env.example}
       SPRING_RABBITMQ_USERNAME: environment-alert-service
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_ALERT_PASSWORD:?voir .env.example}
+      ECOSENSE_SERVICES_CLIENT_SECRET: ${ECOSENSE_SERVICES_CLIENT_SECRET:?voir .env.example}   # OpenFeign -> Keycloak
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health || exit 1"]
       <<: *java-healthcheck
