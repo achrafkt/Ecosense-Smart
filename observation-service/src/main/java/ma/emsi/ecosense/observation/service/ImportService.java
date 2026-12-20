@@ -53,7 +53,7 @@ public class ImportService {
 
     private Counter compteur(String statut) {
         return Counter.builder(METRIQUE_IMPORT).description("Lignes de mesures importées, par statut")
-                .baseUnit("lignes").tag("statut", statut).register(metriques);
+                .tag("statut", statut).register(metriques);   // Prometheus : ecosense_observations_imported_total
     }
 
     @Transactional

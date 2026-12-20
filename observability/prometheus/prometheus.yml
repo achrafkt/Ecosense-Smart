@@ -1,0 +1,37 @@
+# EcoSense Smart — Prometheus (profil compose « obs »). Cibles sur le réseau compose : aucun port de métriques n'est
+# publié vers l'hôte, les endpoints sont sans jeton mais internes.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: api-gateway                 # actuator sur le port de management 8090 (le port 8080 public ne l'expose pas)
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api-gateway:8090"]
+  - job_name: observation-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["observation-service:8081"]
+  - job_name: prediction-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["prediction-service:8082"]
+  - job_name: environment-alert-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["environment-alert-service:8083"]
+  - job_name: ai-inference                # prometheus-fastapi-instrumentator + ecosense_model_latency_seconds
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ai-inference:8000"]
+  - job_name: rabbitmq                    # plugin rabbitmq_prometheus : métriques globales
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+  - job_name: rabbitmq-queues             # profondeur de chaque file (messages prêts / non acquittés)
+    metrics_path: /metrics/detailed
+    params:
+      family: ["queue_coarse_metrics"]
+    static_configs:
+      - targets: ["rabbitmq:15692"]

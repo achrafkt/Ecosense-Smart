@@ -84,6 +84,8 @@ async function status() {
   let etat = {};
   try { etat = await api("/api/platform/status"); } catch { /* passerelle indisponible */ }
   const out = svc.map(([n, id]) => [n, etat[id] === "UP"]);
+  // profil compose « obs » : prometheus, grafana et zipkin n'apparaissent que s'ils sont déployés
+  ["prometheus", "grafana", "zipkin"].filter((id) => id in etat).forEach((id) => out.push([id, etat[id] === "UP"]));
   $("status").innerHTML = out.map(([n, ok]) => `<span class="pill ${ok ? "up" : "down"}">${n}</span>`).join("");
 }
 

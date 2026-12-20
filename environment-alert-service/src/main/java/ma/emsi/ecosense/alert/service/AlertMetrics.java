@@ -11,7 +11,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 /**
  * Compteur Micrometer ecosense.alerts.created (tags type, severite, variable), incrémenté APRÈS le commit de la
  * transaction qui a créé l'alerte : une évaluation annulée puis rejouée (violation d'unicité concurrente) ne compte
- * pas deux fois. Exposé par /actuator/prometheus (ecosense_alerts_created_total).
+ * pas deux fois. Exposé par /actuator/prometheus sous le nom ecosense_alerts_total : le client Prometheus retire le
+ * suffixe réservé « _created » du nom Micrometer ecosense.alerts.created.
  */
 @Component
 public class AlertMetrics {

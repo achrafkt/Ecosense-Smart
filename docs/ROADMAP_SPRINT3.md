@@ -12,7 +12,7 @@ Règles de travail communes à toutes les étapes :
 | 3.1 | Eureka, Config Server, API Gateway, OpenFeign | Terminé | `9fa589b` | `docs/resultats_v2/validation_plateforme_passerelle.json` |
 | 3.2 | RabbitMQ : événements asynchrones, retry et DLQ, idempotence | Terminé | `53f561a` | `docs/resultats_v3/validation_plateforme_rabbitmq.json` |
 | 3.3 | Sécurité : Keycloak, OAuth2/OIDC, JWT, rôles | Terminé | `9449395` | `docs/resultats_v3/validation_plateforme_securite.json` |
-| 3.4 | Résilience, observabilité, livraison v2.0 | À faire | — | — |
+| 3.4 | Résilience, observabilité, livraison v2.0 | En cours (pause) | — | `docs/resultats_v3/validation_plateforme_finale.json` (à produire) |
 
 ## 3.1 — Eureka, Config Server, API Gateway, OpenFeign (terminé)
 
@@ -54,10 +54,65 @@ Réalisé (branches `feature/secrets-env`, `feature/keycloak`, `feature/security
   porteur est fait par `JwtRelayFilter`. Les lectures internes (`/api/observations`, `/api/predictions/values`)
   acceptent aussi `SERVICE` (jeton des appels OpenFeign).
 
-## 3.4 — Résilience, observabilité, livraison (à faire)
+## 3.4 — Résilience, observabilité, livraison (en cours, mis en pause)
 
-- Resilience4j (disjoncteur, retry, délais) sur les appels Feign et vers ai-inference.
-- Prometheus et Grafana : collecte des métriques actuator et RabbitMQ, tableaux de bord.
-- Zipkin : traçage distribué à travers la passerelle, les services et RabbitMQ.
-- LICENSE, README final, validation complète et captures d'écran.
-- Tag `v2.0`.
+État au moment de la pause. Branche courante : `feature/observabilite` (commit WIP, non fusionnée dans `sprint3`).
+Rien n'est poussé. Conteneurs arrêtés (`docker compose -p ecosense-s3 --profile obs stop`, volumes conservés : la base
+contient encore les données de la répétition de validation, à vider par `down -v` avant la passe finale).
+
+### Fait et fusionné dans `sprint3` (tests verts : `mvn -q verify` à la racine = 88 tests, pytest = 26)
+
+- `feature/corrections-3-3` : Chart.js 4.4.1 local (`frontend/vendor/`), audience JWT `ecosense-api` exigée par la
+  passerelle, les services et ai-inference (mapper d'audience dans le royaume). Vérifié : les trois clients portent `aud`.
+- `feature/resilience` : disjoncteur `aiInference` (20 appels, 50 %, 30 s, 3 en half-open, 503 ProblemDetail immédiat),
+  retry sur les GET seulement, règle ECART omise + WARN, `/actuator/health` et `/actuator/circuitbreakers`.
+- `feature/metriques` : `/actuator/prometheus`, timer `ecosense.prediction.latency`, compteurs `ecosense.alerts.created`
+  et `ecosense.observations.imported`, ai-inference `/metrics` + `ecosense_model_latency_seconds`, actuator de la
+  passerelle sur le port interne 8090.
+- `feature/tracage` : Brave + Zipkin, W3C sur HTTP/Feign/AMQP, traceId/spanId dans les logs, span ai-inference.
+
+### Fait, commité en WIP sur `feature/observabilite` (non fusionné)
+
+- Profil compose `obs` (Prometheus 9090, Grafana 3001 avec tableau de bord à 6 panneaux, Zipkin 9411), `.env.example`
+  (variables Grafana), port 15692 de RabbitMQ non publié.
+- `/api/platform/status` : prometheus, grafana, zipkin si leur hôte est résolu ; pastilles du tableau de bord.
+- `LICENSE.txt`, diagramme `docs/conception/01_architecture_globale.png` (`scripts/dessiner_architecture.py`),
+  README réécrit (placeholder `__VALIDATION_FINALE__` à remplacer par les résultats finaux).
+- `validation_plateforme.py` étendu : 200 appels après 20 de chauffe, observabilité, test de panne, écrit
+  `validation_plateforme_finale.json`. Scripts Chrome en fr-FR (`lib_chrome.mjs`, `test_tableau_de_bord.mjs`,
+  `captures_plateforme.mjs`), page de connexion Keycloak en français.
+- Répétition de validation faite (non définitive) : 10 519/10 520, 10 234 prévisions, 336 alertes, 10/10, 5/5, 5/5,
+  14 contrôles de sécurité conformes, 7 cibles Prometheus UP, trace Zipkin complète, test de panne conforme
+  (circuit ouvert après 10 échecs, 503 en ~50 ms, import et consultation disponibles, 201 de nouveau 63 s après le redémarrage).
+
+### Problèmes trouvés par la répétition (corrigés dans le code, à revérifier après reconstruction)
+
+- Métriques métier absentes de Prometheus : le suffixe `_created` est retiré par le client Prometheus
+  (`ecosense.alerts.created` → `ecosense_alerts_total`) et l'unité `lignes` s'ajoutait au compteur d'import. Corrigé :
+  compteur renommé `ecosense.predictions.archived`, unité retirée, requêtes du tableau de bord et du script alignées.
+  Les panneaux « Prévisions par minute » et « Alertes par type » n'ont jamais été vus alimentés : à vérifier.
+- Latence : 6 appels sur 200 écartés (422, fenêtres de 72 h incomplètes) ; le script boucle maintenant jusqu'à 200 appels
+  réussis. Valeurs de la répétition (médiane 235 ms, p95 343 ms, modèle 9,9 ms) mesurées sur un poste chargé : à refaire.
+- `NaN` dans le JSON (route sans observation) : écarté.
+- Santé de la passerelle lue par `docker exec` (actuator sur le port 8090 non publié).
+- Spans internes de Spring Security désactivés (`management.observations.enable.spring.security=false`) : ajouté dans les
+  quatre `application.yml`, reconstruction des images lancée au moment de la pause (non vérifiée).
+
+### Reste à faire
+
+1. Tests : `mvn -q clean verify` et pytest après les derniers changements (renommage de métrique, config observations).
+2. Reconstruire (`down -v`, `up -d --build` avec `--profile obs`), vérifier Prometheus (7 cibles UP), Grafana (6 panneaux
+   alimentés), Zipkin.
+3. Tester `scripts/test_tableau_de_bord.mjs docs/captures` (fr-FR, onglet Prévisions rempli) et
+   `scripts/captures_plateforme.mjs` : jamais exécutés.
+4. Passe finale de `scripts/validation_plateforme.py` sur base vide, poste le moins chargé possible ; vérifier
+   `validation_plateforme_finale.json` (supprimer la version de répétition avant).
+5. Captures : tableau de bord (admin 4 onglets, operateur Règles), Keycloak, Eureka, RabbitMQ, Grafana, Zipkin, Swagger.
+6. README : remplacer `__VALIDATION_FINALE__` ; `.gitignore`/commit de `docs/captures/`.
+7. Fusionner `feature/observabilite` puis `feature/validation-finale` dans `sprint3`, `sprint3` → `main`, tag `v2.0`,
+   renseigner le commit dans le tableau ci-dessus, pousser main, sprint3, branches et tag (sur demande).
+
+### Écarts à signaler dans le rapport
+
+Port 15692 de RabbitMQ non publié (métriques internes), actuator de la passerelle sur le port interne 8090,
+`docker-compose.yml` exige les variables Grafana même sans le profil `obs`.
