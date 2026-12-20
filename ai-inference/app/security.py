@@ -3,6 +3,7 @@
 Si AUTH_ENABLED=true (docker compose), /predict, /predict/batch et /models exigent un jeton d'accès :
   - signature vérifiée avec les clés publiques du royaume (JWKS, KEYCLOAK_JWKS_URL, mises en cache 5 min) ;
   - émetteur attendu : KEYCLOAK_ISSUER (http://localhost:8180/realms/ecosense, le même pour tous les clients) ;
+  - audience attendue : KEYCLOAK_AUDIENCE (ecosense-api, ajoutée par un mapper d'audience à chaque client du royaume) ;
   - expiration vérifiée (tolérance de 30 s) ;
   - rôle de royaume SERVICE dans realm_access.roles (jeton client credentials de prediction-service).
 Réponses : 401 sans jeton ou jeton invalide, 403 si le rôle manque, 503 si les clés sont introuvables.
@@ -31,6 +32,10 @@ def _emetteur() -> str:
     return os.getenv("KEYCLOAK_ISSUER", "http://localhost:8180/realms/ecosense")
 
 
+def _audience() -> str:
+    return os.getenv("KEYCLOAK_AUDIENCE", "ecosense-api")
+
+
 def _jwks_url() -> str:
     return os.getenv("KEYCLOAK_JWKS_URL", "http://keycloak:8080/realms/ecosense/protocol/openid-connect/certs")
 
@@ -57,12 +62,14 @@ def verifier_jeton(jeton: str) -> dict:
     except (jwt.PyJWKClientError, jwt.InvalidTokenError):
         raise _refus(status.HTTP_401_UNAUTHORIZED, "jeton illisible ou clé inconnue") from None
     try:
-        claims = jwt.decode(jeton, cle, algorithms=["RS256"], issuer=_emetteur(), leeway=30,
-                            options={"require": ["exp", "iat", "iss"], "verify_aud": False})
+        claims = jwt.decode(jeton, cle, algorithms=["RS256"], issuer=_emetteur(), audience=_audience(), leeway=30,
+                            options={"require": ["exp", "iat", "iss", "aud"]})
     except jwt.ExpiredSignatureError:
         raise _refus(status.HTTP_401_UNAUTHORIZED, "jeton expiré") from None
     except jwt.InvalidIssuerError:
         raise _refus(status.HTTP_401_UNAUTHORIZED, "émetteur inattendu") from None
+    except (jwt.InvalidAudienceError, jwt.MissingRequiredClaimError):
+        raise _refus(status.HTTP_401_UNAUTHORIZED, "audience absente ou inattendue") from None
     except jwt.InvalidTokenError:
         raise _refus(status.HTTP_401_UNAUTHORIZED, "jeton invalide") from None
     roles = (claims.get("realm_access") or {}).get("roles") or []

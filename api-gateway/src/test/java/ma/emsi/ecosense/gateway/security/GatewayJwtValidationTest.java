@@ -27,7 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Vrais jetons signés (RS256), clés publiées par un JWKS local à la place de Keycloak : la passerelle vérifie la
- * signature, l'émetteur (http://localhost:8180/realms/ecosense) et l'expiration, puis relaie le jeton au service.
+ * signature, l'émetteur (http://localhost:8180/realms/ecosense), l'audience (ecosense-api) et l'expiration, puis relaie
+ * le jeton au service.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GatewayJwtValidationTest {
@@ -49,9 +50,16 @@ class GatewayJwtValidationTest {
         }
     }
 
+    private static final List<String> AUDIENCE = List.of("ecosense-api", "account");
+
     private static String jeton(RSAKey cle, String emetteur, Instant expiration, String... roles) throws JOSEException {
+        return jeton(cle, emetteur, AUDIENCE, expiration, roles);
+    }
+
+    private static String jeton(RSAKey cle, String emetteur, List<String> audience, Instant expiration, String... roles)
+            throws JOSEException {
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                .issuer(emetteur).subject("u-1").claim("preferred_username", "operateur")
+                .issuer(emetteur).audience(audience).subject("u-1").claim("preferred_username", "operateur")
                 .issueTime(Date.from(expiration.minusSeconds(300))).expirationTime(Date.from(expiration))
                 .claim("realm_access", Map.of("roles", List.of(roles)))
                 .build();
@@ -101,6 +109,8 @@ class GatewayJwtValidationTest {
                 jeton(CLE, "http://keycloak:8080/realms/ecosense", dans5min, "ADMIN"),   // émetteur des conteneurs
                 jeton(CLE, ISSUER, Instant.now().minusSeconds(120), "ADMIN"),            // expiré (au-delà de 60 s)
                 jeton(AUTRE_CLE, ISSUER, dans5min, "ADMIN"),                              // signature invalide
+                jeton(CLE, ISSUER, List.of("account"), dans5min, "ADMIN"),               // audience inattendue
+                jeton(CLE, ISSUER, null, dans5min, "ADMIN"),                             // sans audience
                 "pas-un-jwt")) {
             web.get().uri("/api/alerts").headers(h -> h.setBearerAuth(j)).exchange()
                     .expectStatus().isUnauthorized()
