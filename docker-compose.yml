@@ -143,6 +143,10 @@ services:
       EUREKA_SERVER: http://discovery-service:8761/eureka/
       EUREKA_INSTANCE_HOST: ai-inference
       EUREKA_INSTANCE_PORT: "8000"
+      # jeton Keycloak avec le rôle SERVICE exigé sur /predict, /predict/batch et /models (/health public)
+      AUTH_ENABLED: "true"
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/ecosense/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:8180/realms/ecosense
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s

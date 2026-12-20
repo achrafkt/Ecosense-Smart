@@ -10,6 +10,8 @@ Routes :
   GET  /models         configuration exportée par le notebook
 
 Au démarrage, s'enregistre dans Eureka sous le nom ai-inference (app/discovery.py, EUREKA_ENABLED=false pour désactiver).
+Sécurité (app/security.py, AUTH_ENABLED=true en docker) : jeton Keycloak avec le rôle SERVICE exigé sur /predict,
+/predict/batch et /models ; /health reste public.
 """
 import asyncio
 import os
@@ -22,7 +24,7 @@ from typing import List, Literal, Optional
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from numpy.lib.stride_tricks import sliding_window_view
 from pydantic import BaseModel, ConfigDict
 
@@ -30,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ecosense_inference import EcoSensePredictor, InputError, calendar_features  # noqa: E402
 
 from app import discovery  # noqa: E402
+from app.security import exiger_service  # noqa: E402
 
 MODEL_DIR = Path(os.getenv("MODEL_DIR", Path(__file__).resolve().parent.parent / "models"))
 
@@ -116,7 +119,7 @@ def health():
                 preprocessing_version=any_p.cfg.get("version") if any_p else None)
 
 
-@app.get("/models")
+@app.get("/models", dependencies=[Depends(exiger_service)])
 def models():
     p = next(iter(PREDICTORS.values()))
     keys = ["version", "window", "horizons", "inputs", "targets", "timestamp_convention", "imputation",
@@ -124,7 +127,7 @@ def models():
     return {k: p.cfg.get(k) for k in keys}
 
 
-@app.post("/predict")
+@app.post("/predict", dependencies=[Depends(exiger_service)])
 def predict(req: PredictRequest):
     p = predictor(req.model)
     try:
@@ -136,7 +139,7 @@ def predict(req: PredictRequest):
     return out
 
 
-@app.post("/predict/batch")
+@app.post("/predict/batch", dependencies=[Depends(exiger_service)])
 def predict_batch(req: BatchRequest):
     """Une prévision par heure d'émission t de [debut, fin] dont la fenêtre ]t-72 h, t] est exploitable.
 
