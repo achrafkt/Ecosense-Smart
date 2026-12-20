@@ -13,7 +13,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * le jeton au service.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureObservability(tracing = false)   // export Prometheus actif (désactivé par défaut en test)
 class GatewayJwtValidationTest {
 
     private static final String ISSUER = "http://localhost:8180/realms/ecosense";
@@ -82,6 +85,8 @@ class GatewayJwtValidationTest {
 
     @Autowired
     private WebTestClient web;
+    @LocalManagementPort
+    private int portManagement;
 
     @BeforeEach
     void vider() {
@@ -117,5 +122,17 @@ class GatewayJwtValidationTest {
                     .expectHeader().value("WWW-Authenticate", v -> assertThat(v).startsWith("Bearer error=\"invalid_token\""));
         }
         assertThat(SERVICES.recus).isEmpty();
+    }
+
+    @Test
+    void metriquesSurLePortDeManagement_sansJeton_avecLatenceParRoute() throws Exception {
+        String j = jeton(CLE, ISSUER, Instant.now().plusSeconds(300), "OPERATEUR");
+        web.get().uri("/api/alerts").headers(h -> h.setBearerAuth(j)).exchange().expectStatus().isOk();
+        WebTestClient management = WebTestClient.bindToServer().baseUrl("http://localhost:" + portManagement).build();
+        management.get().uri("/actuator/health").exchange().expectStatus().isOk();
+        management.get().uri("/actuator/prometheus").exchange().expectStatus().isOk()
+                .expectBody(String.class).value(corps -> assertThat(corps)
+                        .contains("spring_cloud_gateway_requests_seconds_bucket")
+                        .contains("routeId=\"environment-alert-service\""));
     }
 }

@@ -38,10 +38,21 @@ eureka:
     lease-renewal-interval-in-seconds: 10
 
 management:
+  server:
+    # actuator sur un port distinct, non publié vers l'hôte : /actuator/prometheus n'est joignable que sur le
+    # réseau compose (Prometheus), pas par le port 8080 publié
+    port: ${MANAGEMENT_PORT:8090}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true     # latence p50/p95 calculée par Prometheus (histogram_quantile)
+        spring.cloud.gateway.requests: true   # latence par route (routeId)
 
 ecosense:
   security:

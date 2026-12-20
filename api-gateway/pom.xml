@@ -52,6 +52,11 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
         <dependency>
+            <!-- métriques Micrometer au format Prometheus : /actuator/prometheus (réseau interne) -->
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
             <!-- resource server JWT (Keycloak) : validation de la signature (JWKS) et de l'émetteur -->
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>

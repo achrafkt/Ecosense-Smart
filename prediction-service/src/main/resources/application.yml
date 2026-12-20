@@ -48,10 +48,16 @@ eureka:
     lease-renewal-interval-in-seconds: 10
 
 management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true     # latence p50/p95 calculée par Prometheus (histogram_quantile)
   endpoints:
     web:
       exposure:
-        include: health,info,circuitbreakers,retries
+        include: health,info,prometheus,circuitbreakers,retries
   endpoint:
     health:
       show-details: always             # état des disjoncteurs ; port non publié (réseau interne)

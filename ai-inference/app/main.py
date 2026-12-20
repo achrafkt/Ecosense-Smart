@@ -10,6 +10,8 @@ Routes :
   GET  /models         configuration exportée par le notebook
 
 Au démarrage, s'enregistre dans Eureka sous le nom ai-inference (app/discovery.py, EUREKA_ENABLED=false pour désactiver).
+Métriques (Prometheus) : GET /metrics, public mais réseau interne seulement (le port 8000 n'est pas publié) :
+requêtes HTTP (prometheus-fastapi-instrumentator) et histogramme ecosense_model_latency_seconds (temps d'inférence).
 Sécurité (app/security.py, AUTH_ENABLED=true en docker) : jeton Keycloak avec le rôle SERVICE exigé sur /predict,
 /predict/batch et /models ; /health reste public.
 """
@@ -26,6 +28,8 @@ import numpy as np
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
 from numpy.lib.stride_tricks import sliding_window_view
+from prometheus_client import Histogram
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, ConfigDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -61,6 +65,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="EcoSense Smart - ai-inference", version="2.0", lifespan=lifespan)
+
+# requêtes HTTP (ecosense_http_*) et /metrics ; /metrics et /health sont exclus des mesures
+Instrumentator(excluded_handlers=["/metrics", "/health"], should_group_status_codes=False,
+               ).instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+
+# temps d'inférence du modèle seul (hors lecture des mesures et réseau), par modèle et route
+MODEL_LATENCY = Histogram("ecosense_model_latency_seconds", "Temps d'inférence du modèle (secondes)",
+                          ["model", "route"],
+                          buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60))
 
 
 class Observation(BaseModel):
@@ -131,7 +144,9 @@ def models():
 def predict(req: PredictRequest):
     p = predictor(req.model)
     try:
+        t0 = time.perf_counter()
         out = p.predict(to_frame(req.observations))
+        MODEL_LATENCY.labels(model=req.model, route="predict").observe(time.perf_counter() - t0)
     except InputError as e:
         raise HTTPException(status_code=422, detail=str(e))
     for e in out["predictions"]:
@@ -192,6 +207,7 @@ def predict_batch(req: BatchRequest):
         forecasts = [dict(issued_at=t.isoformat(), predictions=entries(t, y[k], p))
                      for k, t in enumerate(issued[ok])]
     t2 = time.perf_counter()
+    MODEL_LATENCY.labels(model=req.model, route="predict_batch").observe(t2 - t1)
     return dict(model=req.model, windows=int(n), forecasts_count=len(forecasts), skipped=int(n - ok.sum()),
                 latency_ms=dict(model=round((t2 - t1) * 1e3, 1), total=round((t2 - t0) * 1e3, 1)),
                 forecasts=forecasts)
