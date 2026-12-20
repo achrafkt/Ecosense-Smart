@@ -2,6 +2,12 @@ server:
   port: ${SERVER_PORT:8083}
 
 spring:
+  rabbitmq:
+    template:
+      observation-enabled: true          # publication : span + en-tête traceparent dans le message
+    listener:
+      simple:
+        observation-enabled: true        # consommation : le span reprend la trace du message
   application:
     name: environment-alert-service
   security:
@@ -44,6 +50,14 @@ eureka:
     lease-renewal-interval-in-seconds: 10
 
 management:
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}     # 100 % des requêtes (démonstration)
+    propagation:
+      type: w3c                          # en-tête traceparent (HTTP et messages AMQP)
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
   metrics:
     tags:
       application: ${spring.application.name}
@@ -85,3 +99,7 @@ ecosense:
     issuer: http://localhost:8180/realms/ecosense
     jwk-set-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/certs
     token-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/token
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "   # traceId et spanId dans chaque ligne
