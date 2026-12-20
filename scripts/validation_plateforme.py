@@ -139,7 +139,7 @@ def main():
     etat = etat if code == 200 and isinstance(etat, dict) else {}
     for name, service in [("observation", "observation-service"), ("prediction", "prediction-service"),
                           ("alertes", "environment-alert-service"), ("ai-inference", "ai-inference"),
-                          ("rabbitmq", "rabbitmq")]:
+                          ("rabbitmq", "rabbitmq"), ("keycloak", "keycloak")]:
         sante[name] = etat.get(service, f"HTTP {code}")
     for name, v in sante.items():
         print(f"{name:14s} {v}")

@@ -42,6 +42,13 @@ class ApiGatewayRoutingTest {
                 ex.getResponseBody().write(b);
                 ex.close();
             });
+            s.createContext("/health/ready", ex -> {              // Keycloak, port de management
+                byte[] b = "{\"status\": \"UP\", \"checks\": []}".getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            });
             s.createContext("/", ex -> {
                 RECUS.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " id="
                         + ex.getRequestHeaders().getFirst("X-Correlation-Id"));
@@ -66,6 +73,7 @@ class ApiGatewayRoutingTest {
         }
         r.add("ecosense.rabbitmq.management-url", () -> uri);
         r.add("ecosense.rabbitmq.password", () -> "mot-de-passe-de-test");
+        r.add("ecosense.keycloak.health-url", () -> uri + "/health/ready");
     }
 
     @AfterAll
@@ -130,7 +138,8 @@ class ApiGatewayRoutingTest {
         web.get().uri("/api/platform/status").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.ai-inference").isEqualTo("UP")
                 .jsonPath("$.observation-service").isEqualTo("UP")
-                .jsonPath("$.rabbitmq").isEqualTo("UP");
+                .jsonPath("$.rabbitmq").isEqualTo("UP")
+                .jsonPath("$.keycloak").isEqualTo("UP");
         String attendu = "Basic " + java.util.Base64.getEncoder()
                 .encodeToString("api-gateway:mot-de-passe-de-test".getBytes(StandardCharsets.UTF_8));
         assertThat(RECUS_RABBIT).contains(attendu);
