@@ -1,11 +1,12 @@
-# EcoSense Smart - plateforme complète (sprint 3 : Eureka, Config Server, API Gateway, OpenFeign, RabbitMQ)
+# EcoSense Smart - plateforme complète (sprint 3 : Eureka, Config Server, API Gateway, OpenFeign, RabbitMQ, Keycloak)
 # Lancement : docker compose up -d --build   ->   tableau de bord : http://localhost:3000
 #
-# Ports publiés vers l'hôte : 3000 (tableau de bord), 8080 (api-gateway), 8761 (Eureka), 8888 (config-server),
+# Ports publiés vers l'hôte : 3000 (tableau de bord), 8080 (api-gateway), 8180 (keycloak), 8761 (Eureka), 8888 (config-server),
 # 5432 (PostgreSQL), 5672 / 15672 / 15692 (RabbitMQ : AMQP, management, métriques Prometheus). Les services métier et ai-inference ne sont joignables que sur le réseau compose, via la
 # passerelle ; pour les exposer en débogage : cp docker-compose.override.yml.example docker-compose.override.yml
 #
-# Ordre de démarrage (healthchecks) : postgres, rabbitmq -> discovery-service -> config-server -> services -> api-gateway
+# Ordre de démarrage (healthchecks) : postgres, rabbitmq, keycloak -> discovery-service -> config-server -> services
+# -> api-gateway. Keycloak (OAuth2/OIDC) : http://localhost:8180, royaume ecosense.
 # Secrets : fichier .env (ignoré par git, modèle versionné .env.example), lu automatiquement par docker compose ;
 # aucun mot de passe n'est écrit ici. RabbitMQ : un utilisateur par service (rabbitmq/definitions.template.json,
 # rendu au démarrage avec les mots de passe du .env) ; administration : ecosense-admin.
@@ -69,6 +70,37 @@ services:
       retries: 30
       start_period: 20s
 
+  keycloak:
+    # Serveur d'autorisation OAuth2/OIDC ; royaume ecosense importé au démarrage (keycloak/realm-ecosense.json).
+    # Stockage dev-file : le royaume versionné fait foi, réimporté à chaque recréation du conteneur.
+    image: quay.io/keycloak/keycloak:25.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:?voir .env.example}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?voir .env.example}
+      KC_DB: dev-file
+      # émetteur (iss) identique pour le navigateur (localhost:8180) et les conteneurs (keycloak:8080)
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"                        # /health/ready sur le port de management 9000
+      # valeurs substituées dans realm-ecosense.json à l'import
+      ECOSENSE_OPERATEUR_PASSWORD: ${ECOSENSE_OPERATEUR_PASSWORD:?voir .env.example}
+      ECOSENSE_ADMIN_PASSWORD: ${ECOSENSE_ADMIN_PASSWORD:?voir .env.example}
+      ECOSENSE_SERVICES_CLIENT_SECRET: ${ECOSENSE_SERVICES_CLIENT_SECRET:?voir .env.example}
+      ECOSENSE_VALIDATION_CLIENT_SECRET: ${ECOSENSE_VALIDATION_CLIENT_SECRET:?voir .env.example}
+    volumes:
+      - ./keycloak/realm-ecosense.json:/opt/keycloak/data/import/realm-ecosense.json:ro
+    ports:
+      - "8180:8080"
+    healthcheck:
+      # pas de curl dans l'image : requête HTTP écrite à la main sur /dev/tcp (bash)
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"status\": \"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+
   discovery-service:
     build: ./discovery-service
     depends_on:
@@ -102,6 +134,8 @@ services:
   ai-inference:
     build: ./ai-inference
     depends_on:
+      keycloak:
+        condition: service_healthy
       discovery-service:
         condition: service_healthy
     environment:
@@ -119,6 +153,8 @@ services:
   observation-service:
     build: ./observation-service
     depends_on:
+      keycloak:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       config-server:
@@ -139,6 +175,8 @@ services:
   prediction-service:
     build: ./prediction-service
     depends_on:
+      keycloak:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       config-server:
@@ -161,6 +199,8 @@ services:
   environment-alert-service:
     build: ./environment-alert-service
     depends_on:
+      keycloak:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       config-server:
@@ -181,6 +221,8 @@ services:
   api-gateway:
     build: ./api-gateway
     depends_on:
+      keycloak:
+        condition: service_healthy
       observation-service:
         condition: service_healthy
       prediction-service:

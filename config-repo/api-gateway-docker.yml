@@ -6,3 +6,5 @@ eureka:
 ecosense:
   rabbitmq:
     management-url: http://rabbitmq:15672   # identifiants : ECOSENSE_RABBITMQ_USERNAME / _PASSWORD
+  keycloak:
+    health-url: http://keycloak:9000/health/ready   # état de keycloak (/api/platform/status)

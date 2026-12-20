@@ -50,7 +50,7 @@ function setResult(id, html, error = false) {
 async function status() {
   // état publié par la passerelle d'après l'annuaire Eureka (ai-inference n'est pas exposé directement)
   const svc = [["observation", "observation-service"], ["prediction", "prediction-service"],
-               ["alertes", "environment-alert-service"], ["ai-inference", "ai-inference"], ["rabbitmq", "rabbitmq"]];
+               ["alertes", "environment-alert-service"], ["ai-inference", "ai-inference"], ["rabbitmq", "rabbitmq"], ["keycloak", "keycloak"]];
   let etat = {};
   try { etat = await api("/api/platform/status"); } catch { /* passerelle indisponible */ }
   const out = svc.map(([n, id]) => [n, etat[id] === "UP"]);
