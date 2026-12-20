@@ -11,7 +11,7 @@ Règles de travail communes à toutes les étapes :
 |---|---|---|---|---|
 | 3.1 | Eureka, Config Server, API Gateway, OpenFeign | Terminé | `9fa589b` | `docs/resultats_v2/validation_plateforme_passerelle.json` |
 | 3.2 | RabbitMQ : événements asynchrones, retry et DLQ, idempotence | Terminé | `53f561a` | `docs/resultats_v3/validation_plateforme_rabbitmq.json` |
-| 3.3 | Sécurité : Keycloak, OAuth2/OIDC, JWT, rôles | En cours | — | `docs/resultats_v3/validation_plateforme_securite.json` |
+| 3.3 | Sécurité : Keycloak, OAuth2/OIDC, JWT, rôles | Terminé | `9449395` | `docs/resultats_v3/validation_plateforme_securite.json` |
 | 3.4 | Résilience, observabilité, livraison v2.0 | À faire | — | — |
 
 ## 3.1 — Eureka, Config Server, API Gateway, OpenFeign (terminé)
@@ -30,7 +30,7 @@ Règles de travail communes à toutes les étapes :
 - `/api/platform/status` et le tableau de bord affichent l'état de RabbitMQ.
 - Validation : mêmes résultats qu'en 3.1, plus idempotence, DLQ et 336 événements dans `notification.q`.
 
-## 3.3 — Sécurité (en cours)
+## 3.3 — Sécurité (terminé)
 
 0. Corrections du sprint 3.2 : `notification.q` bornée (`x-max-length=10000`, `x-overflow=drop-head`) ; tous les secrets dans `.env` (ignoré par git) avec un `.env.example` versionné.
 1. Keycloak 25.0 (`start-dev --import-realm`, port hôte 8180, `KC_HOSTNAME=http://localhost:8180`, `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true`), healthcheck `/health/ready` sur le port de management 9000.
@@ -42,6 +42,17 @@ Règles de travail communes à toutes les étapes :
 7. Frontend : keycloak-js servi localement, connexion obligatoire, Bearer sur chaque appel, rafraîchissement du jeton, utilisateur, rôle et déconnexion dans l'en-tête, boutons d'administration masqués pour OPERATEUR.
 8. `ecosense.security.enabled` (true par défaut) pour faire tourner les tests existants sans Keycloak.
 9. `validation_plateforme.py` : jeton client credentials (`ecosense-validation`), renouvelé avant expiration.
+
+Réalisé (branches `feature/secrets-env`, `feature/keycloak`, `feature/security-gateway`, `feature/security-services`,
+`feature/feign-oauth2`, `feature/security-ai-inference`, `feature/security-frontend`, `feature/validation-securite`) :
+
+- Keycloak stocké en `dev-file` : le royaume versionné fait foi et il est réimporté à chaque recréation du conteneur.
+- Validation : import 10 519/10 520, 10 234 prévisions, 336 alertes, détections 10/10, 5/5, 5/5 ; 14 contrôles
+  401/403/200 conformes ; `mvn -q clean verify` : 80 tests ; pytest ai-inference : 20 tests ; test Chrome headless
+  (`scripts/test_tableau_de_bord.mjs`) conforme pour operateur et admin.
+- Écarts : le filtre `TokenRelay` de Spring Cloud Gateway ne traite que les sessions `oauth2Login` ; le relais du jeton
+  porteur est fait par `JwtRelayFilter`. Les lectures internes (`/api/observations`, `/api/predictions/values`)
+  acceptent aussi `SERVICE` (jeton des appels OpenFeign).
 
 ## 3.4 — Résilience, observabilité, livraison (à faire)
 
