@@ -38,6 +38,14 @@ eureka:
     lease-renewal-interval-in-seconds: 10
 
 management:
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}     # 100 % des requêtes (démonstration)
+    propagation:
+      type: w3c                          # en-tête traceparent (HTTP et messages AMQP)
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
   server:
     # actuator sur un port distinct, non publié vers l'hôte : /actuator/prometheus n'est joignable que sur le
     # réseau compose (Prometheus), pas par le port 8080 publié
@@ -61,3 +69,7 @@ ecosense:
     audience: ecosense-api
     issuer: http://localhost:8180/realms/ecosense
     jwk-set-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/certs
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "   # traceId et spanId dans chaque ligne

@@ -10,6 +10,7 @@ Routes :
   GET  /models         configuration exportée par le notebook
 
 Au démarrage, s'enregistre dans Eureka sous le nom ai-inference (app/discovery.py, EUREKA_ENABLED=false pour désactiver).
+Traçage : reprend l'en-tête W3C traceparent et envoie un span à Zipkin (app/tracing.py, ZIPKIN_ENDPOINT).
 Métriques (Prometheus) : GET /metrics, public mais réseau interne seulement (le port 8000 n'est pas publié) :
 requêtes HTTP (prometheus-fastapi-instrumentator) et histogramme ecosense_model_latency_seconds (temps d'inférence).
 Sécurité (app/security.py, AUTH_ENABLED=true en docker) : jeton Keycloak avec le rôle SERVICE exigé sur /predict,
@@ -35,7 +36,7 @@ from pydantic import BaseModel, ConfigDict
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ecosense_inference import EcoSensePredictor, InputError, calendar_features  # noqa: E402
 
-from app import discovery  # noqa: E402
+from app import discovery, tracing  # noqa: E402
 from app.security import exiger_service  # noqa: E402
 
 MODEL_DIR = Path(os.getenv("MODEL_DIR", Path(__file__).resolve().parent.parent / "models"))
@@ -65,6 +66,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="EcoSense Smart - ai-inference", version="2.0", lifespan=lifespan)
+
+# traçage distribué : span enfant de l'en-tête traceparent, envoyé à Zipkin si ZIPKIN_ENDPOINT est défini (app/tracing.py)
+app.middleware("http")(tracing.middleware)
 
 # requêtes HTTP (ecosense_http_*) et /metrics ; /metrics et /health sont exclus des mesures
 Instrumentator(excluded_handlers=["/metrics", "/health"], should_group_status_codes=False,

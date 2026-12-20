@@ -57,6 +57,16 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
         <dependency>
+            <!-- traçage distribué : pont Brave, propagation W3C (traceparent) -->
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+        <dependency>
+            <!-- export des spans vers Zipkin (management.zipkin.tracing.endpoint) -->
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
+        </dependency>
+        <dependency>
             <!-- resource server JWT (Keycloak) : validation de la signature (JWKS) et de l'émetteur -->
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
