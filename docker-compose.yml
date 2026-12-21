@@ -2,8 +2,13 @@
 # Lancement : docker compose up -d --build   ->   tableau de bord : http://localhost:3000
 #
 # Ports publiés vers l'hôte : 3000 (tableau de bord), 8080 (api-gateway), 8180 (keycloak), 8761 (Eureka), 8888 (config-server),
-# 5432 (PostgreSQL), 5672 / 15672 / 15692 (RabbitMQ : AMQP, management, métriques Prometheus). Les services métier et ai-inference ne sont joignables que sur le réseau compose, via la
-# passerelle ; pour les exposer en débogage : cp docker-compose.override.yml.example docker-compose.override.yml
+# 5432 (PostgreSQL), 5672 / 15672 (RabbitMQ : AMQP, management). Les services métier et ai-inference ne sont joignables que
+# sur le réseau compose, via la passerelle ; pour les exposer en débogage :
+# cp docker-compose.override.yml.example docker-compose.override.yml
+# Les points de métriques (/actuator/prometheus, /metrics, rabbitmq:15692) sont sans jeton mais internes : aucun n'est publié.
+#
+# Profil « obs » (observabilité) : docker compose -p ecosense-s3 --profile obs up -d
+#   prometheus (9090), grafana (3001, tableau de bord provisionné), zipkin (9411, traces).
 #
 # Ordre de démarrage (healthchecks) : postgres, rabbitmq, keycloak -> discovery-service -> config-server -> services
 # -> api-gateway. Keycloak (OAuth2/OIDC) : http://localhost:8180, royaume ecosense.
@@ -24,6 +29,7 @@ x-spring-env: &spring-env
   CONFIG_SERVER_URL: http://config-server:8888
   EUREKA_URL: http://discovery-service:8761/eureka/
   JAVA_TOOL_OPTIONS: -Xmx256m
+  ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans      # spans de traçage (profil obs ; sans zipkin, ils sont perdus sans effet)
 
 services:
   postgres:
@@ -61,8 +67,7 @@ services:
       - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       - "5672:5672"
-      - "15672:15672"
-      - "15692:15692"
+      - "15672:15672"                                    # métriques Prometheus (15692) : réseau compose seulement
     healthcheck:
       test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_port_connectivity"]
       interval: 5s
@@ -148,6 +153,7 @@ services:
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/ecosense/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://localhost:8180/realms/ecosense
       KEYCLOAK_AUDIENCE: ecosense-api                  # audience exigée (aud), comme pour la passerelle et les services
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans   # span enfant de l'en-tête traceparent (profil obs)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
@@ -261,6 +267,59 @@ services:
       timeout: 5s
       retries: 10
 
+  # ------------------------------------------------------------------ profil « obs » : observabilité
+  prometheus:
+    profiles: ["obs"]
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  grafana:
+    profiles: ["obs"]
+    image: grafana/grafana:11.3.1
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?voir .env.example}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?voir .env.example}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ecosense.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health | grep -q '\"database\": \"ok\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  zipkin:
+    profiles: ["obs"]
+    image: openzipkin/zipkin:3.4.3                       # stockage en mémoire : les traces ne survivent pas au redémarrage
+    ports:
+      - "9411:9411"
+
 volumes:
   pgdata:
   rabbitmqdata:
+  prometheusdata:
+  grafanadata:

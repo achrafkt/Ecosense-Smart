@@ -59,6 +59,10 @@ management:
   zipkin:
     tracing:
       endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+  observations:
+    enable:
+      spring:
+        security: false                  # pas de spans « security filterchain » : traces plus lisibles
   metrics:
     tags:
       application: ${spring.application.name}

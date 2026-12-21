@@ -46,8 +46,8 @@ public class PredictionService {
 
     /** Durée de bout en bout côté service (lecture des mesures + ai-inference), par modèle et source (DEMANDE, LOT). */
     public static final String METRIQUE_LATENCE = "ecosense.prediction.latency";
-    /** Prévisions archivées (une par heure d'émission), par modèle et source. */
-    public static final String METRIQUE_CREEES = "ecosense.predictions.created";
+    /** Prévisions archivées (une par heure d'émission), par modèle et source (Prometheus : ecosense_predictions_archived_total). */
+    public static final String METRIQUE_ARCHIVEES = "ecosense.predictions.archived";
 
     public PredictionService(PrevisionRepository previsions, ValeurPrevueRepository valeurs,
                              ObservationClient observations, AiClient ai, ApplicationEventPublisher evenements,
@@ -70,7 +70,7 @@ public class PredictionService {
                 .publishPercentileHistogram().minimumExpectedValue(Duration.ofMillis(1))
                 .maximumExpectedValue(Duration.ofMinutes(2))
                 .register(metriques).record(Duration.ofNanos(Math.round(dureeMs * 1e6)));
-        Counter.builder(METRIQUE_CREEES).description("Prévisions archivées").tag("modele", modele.name())
+        Counter.builder(METRIQUE_ARCHIVEES).description("Prévisions archivées").tag("modele", modele.name())
                 .tag("source", source.name()).register(metriques).increment(nbPrevisions);
     }
 

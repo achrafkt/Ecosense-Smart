@@ -54,6 +54,10 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  observations:
+    enable:
+      spring:
+        security: false                  # pas de spans « security filterchain » : traces plus lisibles
   metrics:
     tags:
       application: ${spring.application.name}

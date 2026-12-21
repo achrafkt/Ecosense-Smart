@@ -82,10 +82,10 @@ class PredictionApiIntegrationTest {
                 .andExpect(jsonPath("$.valeurs", hasSize(20)))
                 .andExpect(jsonPath("$.latenceModeleMs").value(2.5))
                 .andExpect(jsonPath("$.dateEmission").value(startsWith("2016-06-03T23:00")));
-        // métriques métier : timer ecosense.prediction.latency et compteur ecosense.predictions.created
+        // métriques métier : timer ecosense.prediction.latency et compteur ecosense.predictions.archived
         assertThat(metriques.get("ecosense.prediction.latency").tags("modele", "GRU", "source", "DEMANDE").timer().count())
                 .isEqualTo(1);
-        assertThat(metriques.get("ecosense.predictions.created").tags("modele", "GRU", "source", "DEMANDE").counter().count())
+        assertThat(metriques.get("ecosense.predictions.archived").tags("modele", "GRU", "source", "DEMANDE").counter().count())
                 .isEqualTo(1.0);
 
         mvc.perform(post("/api/predictions").contentType(MediaType.APPLICATION_JSON).content("{}"))
