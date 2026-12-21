@@ -92,3 +92,16 @@ def test_heure_manquante_422_et_ignoree_en_lot(client):
 def test_modele_inconnu_422(client):
     obs = to_obs(fixtures()[0]["input"])
     assert client.post("/predict", json={"model": "lstm", "observations": obs}).status_code == 422
+
+
+def test_metriques_prometheus(client_api=None):
+    """GET /metrics : requêtes HTTP et histogramme ecosense_model_latency_seconds, sans jeton."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with TestClient(app) as c:
+        corps = {"model": "gru", "observations": to_obs(fixtures()[0]["input"])}
+        assert c.post("/predict", json=corps).status_code == 200
+        texte = c.get("/metrics").text
+    assert 'ecosense_model_latency_seconds_count{model="gru",route="predict"}' in texte
+    assert "ecosense_model_latency_seconds_bucket" in texte
+    assert 'http_requests_total{handler="/predict"' in texte or "http_request_duration_seconds" in texte

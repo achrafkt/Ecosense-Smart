@@ -18,9 +18,16 @@ SERVICE), renouvelé avant expiration (jeton de 5 min) entre les appels des éta
   5. latence REST de bout en bout de POST /api/predictions : médiane et 95e percentile (après échauffement) ;
   6. RabbitMQ : idempotence (message rejoué), message invalide -> 3 tentatives puis DLQ, compteurs des files ;
   7. sécurité : 401 sans jeton ou jeton invalide, 403 selon le rôle (operateur, jeton SERVICE), 200 sinon ;
-  8. écrit docs/resultats_v3/validation_plateforme_securite.json
-     (références : resultats_v3/validation_plateforme_rabbitmq.json, resultats_v2/validation_plateforme.json
-     et validation_plateforme_passerelle.json)
+  8. observabilité (profil compose « obs » actif) : cibles Prometheus toutes UP, tableau de bord Grafana provisionné
+     et alimenté, trace Zipkin complète passerelle -> prediction -> observation -> ai-inference ;
+  9. test de panne : `docker compose stop ai-inference`, ouverture du disjoncteur, 503 immédiat, import et consultation
+     toujours disponibles, redémarrage puis retour des prévisions en 201 ;
+ 10. écrit docs/resultats_v3/validation_plateforme_finale.json
+     (références : resultats_v3/validation_plateforme_securite.json, validation_plateforme_rabbitmq.json,
+     resultats_v2/validation_plateforme.json et validation_plateforme_passerelle.json)
+
+Sprint 3.4 : latence de bout en bout sur 200 appels après 20 appels de chauffe (le moins de charge possible sur le poste).
+Variables : ECOSENSE_SKIP_PANNE=1 ignore l'étape 9 ; COMPOSE_PROJECT_NAME (défaut ecosense-s3).
 """
 import base64
 import csv
@@ -28,6 +35,7 @@ import json
 import math
 import os
 import statistics
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -53,13 +61,15 @@ charger_env()
 GATEWAY = "http://localhost:8080"
 OBS = PRED = ALERT = GATEWAY            # routes /api/data, /api/observations, /api/predictions, /api/alerts
 CSV_DEMO = ROOT / "data" / "jena_test_avec_anomalies.csv"
-OUT = ROOT / "docs" / "resultats_v3" / "validation_plateforme_securite.json"
+OUT = ROOT / "docs" / "resultats_v3" / "validation_plateforme_finale.json"
 RABBIT_API = "http://localhost:15672/api"
 RABBIT_AUTH = "Basic " + base64.b64encode(
     (os.getenv("RABBITMQ_ADMIN_USER", "ecosense-admin") + ":" + os.environ["RABBITMQ_ADMIN_PASSWORD"]).encode()).decode()
 Q_OBS, Q_PRED, Q_NOTIF = "alert.observations.q", "alert.predictions.q", "notification.q"
 CAPTEUR = "JENA-01"
-N_LATENCE, N_WARMUP = 50, 5
+N_LATENCE, N_WARMUP = 200, 20
+PROJET = os.getenv("COMPOSE_PROJECT_NAME", "ecosense-s3")
+PROMETHEUS, GRAFANA, ZIPKIN = "http://localhost:9090", "http://localhost:3001", "http://localhost:9411"
 KEYCLOAK_TOKEN = "http://localhost:8180/realms/ecosense/protocol/openid-connect/token"
 
 
@@ -162,6 +172,33 @@ def multipart(path):
     return head + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
 
 
+def http_json(url, headers=None, timeout=20):
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+def docker(*args, timeout=300):
+    """Commande docker dans le dossier du projet ; renvoie (code, sortie)."""
+    r = subprocess.run(["docker", *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def etat_plateforme():
+    code, etat = call("GET", GATEWAY + "/api/platform/status", jeton=None)
+    return etat if code == 200 and isinstance(etat, dict) else {}
+
+
+def etat_disjoncteur():
+    """/actuator/circuitbreakers de prediction-service (réseau interne : docker exec + curl)."""
+    code, sortie = docker("compose", "-p", PROJET, "exec", "-T", "prediction-service", "curl", "-fsS",
+                          "http://localhost:8082/actuator/circuitbreakers")
+    try:
+        return json.loads(sortie)["circuitBreakers"]["aiInference"]["state"] if code == 0 else f"indisponible ({sortie[:80]})"
+    except (ValueError, KeyError):
+        return f"indisponible ({sortie[:80]})"
+
+
 def step(t):
     print(f"\n=== {t}")
 
@@ -171,17 +208,28 @@ def main():
 
     step("1. Santé de la passerelle, des services et de rabbitmq")
     sante = {}
-    code, b = call("GET", GATEWAY + "/actuator/health", jeton=None)
-    sante["api-gateway"] = (b or {}).get("status") if code == 200 else f"HTTP {code}"
+    # actuator de la passerelle : port de management 8090, non publié (réseau interne) -> docker exec ; le port 8080 public
+    # ne l'expose plus
+    code, sortie = docker("compose", "-p", PROJET, "exec", "-T", "api-gateway", "curl", "-fsS", "http://localhost:8090/actuator/health")
+    try:
+        sante["api-gateway"] = json.loads(sortie).get("status") if code == 0 else f"indisponible ({sortie[:60]})"
+    except ValueError:
+        sante["api-gateway"] = f"indisponible ({sortie[:60]})"
+    code, _ = call("GET", GATEWAY + "/actuator/prometheus", jeton=None)
+    res["metriques_non_publiees"] = dict(port_public_8080_actuator_prometheus_http=code)
     code, etat = call("GET", GATEWAY + "/api/platform/status", jeton=None)     # route publique
     etat = etat if code == 200 and isinstance(etat, dict) else {}
     for name, service in [("observation", "observation-service"), ("prediction", "prediction-service"),
                           ("alertes", "environment-alert-service"), ("ai-inference", "ai-inference"),
                           ("rabbitmq", "rabbitmq"), ("keycloak", "keycloak")]:
         sante[name] = etat.get(service, f"HTTP {code}")
+    for name in ("prometheus", "grafana", "zipkin"):          # profil compose « obs » : présents seulement s'il est actif
+        if name in etat:
+            sante[name] = etat[name]
     for name, v in sante.items():
         print(f"{name:14s} {v}")
     res["sante"] = sante
+    res["platform_status_debut"] = etat
     base_obs, base_pred = file(Q_OBS)["acquittes"], file(Q_PRED)["acquittes"]
     if any(v != "UP" for v in sante.values()):
         raise SystemExit("Tous les services doivent être UP.")
@@ -267,18 +315,27 @@ def main():
     print(json.dumps(res["detection"], indent=1, ensure_ascii=False))
 
     step("5. Latence REST de bout en bout (POST /api/predictions)")
-    lat, lat_modele = [], []
-    for k in range(N_WARMUP + N_LATENCE):
+    lat, lat_modele, ecartes, reussis = [], [], {}, 0
+    k = 0
+    while len(lat) < N_LATENCE:            # fenêtres de 72 h incomplètes (heures manquantes) : 422, écartées, non comptées
         f = fin - timedelta(hours=24 * k)
+        k += 1
         t0 = time.perf_counter()
         code, p = call("POST", f"{PRED}/api/predictions", {"capteurCode": CAPTEUR, "modele": "GRU",
                                                           "fin": f"{f:%Y-%m-%dT%H:%M:%S}"})
         dt = (time.perf_counter() - t0) * 1000
-        if code == 201 and k >= N_WARMUP:
+        if code != 201:
+            ecartes[code] = ecartes.get(code, 0) + 1
+            if k > 4 * (N_WARMUP + N_LATENCE):
+                raise SystemExit(f"trop d'échecs dans la mesure de latence : {ecartes}")
+            continue
+        reussis += 1
+        if reussis > N_WARMUP:               # les N_WARMUP premiers appels réussis servent de chauffe
             lat.append(dt)
             lat_modele.append(p["latenceModeleMs"])
     q = lambda xs, p: sorted(xs)[min(len(xs) - 1, int(round(p * (len(xs) - 1))))]
-    res["latence_ms"] = dict(appels=len(lat), materiel="CPU (conteneur ai-inference, tensorflow-cpu)",
+    res["latence_ms"] = dict(appels=len(lat), appels_de_chauffe=N_WARMUP, appels_ecartes_hors_201=ecartes,
+                             materiel="CPU (conteneur ai-inference, tensorflow-cpu)",
                              client_mediane=round(statistics.median(lat), 1), client_p95=round(q(lat, 0.95), 1),
                              modele_mediane=round(statistics.median(lat_modele), 2),
                              modele_p95=round(q(lat_modele, 0.95), 2))
@@ -334,9 +391,179 @@ def main():
                                    marge_renouvellement_s=JetonClient.MARGE_S)
     print("jeton ecosense-validation :", res["jeton_validation"])
 
+    res["jeton_validation"]["audience"] = claims_jeton(JETON.valeur()).get("aud")
+    code, capteurs = call("GET", f"{OBS}/api/capteurs")
+    codes = sorted(c["code"] for c in capteurs) if code == 200 else []
+    res["capteurs"] = dict(codes=codes, test_secu_absent="TEST-SECU" not in codes)     # base de validation propre
+    print("capteurs :", res["capteurs"])
+
+    step("8. Observabilité : Prometheus, Grafana, Zipkin")
+    res["observabilite"] = observabilite(etat_plateforme())
+    print(json.dumps(res["observabilite"], indent=1, ensure_ascii=False)[:3500])
+
+    if os.getenv("ECOSENSE_SKIP_PANNE") != "1":
+        step("9. Test de panne : arrêt d'ai-inference")
+        res["panne"] = panne(fin)
+        print(json.dumps(res["panne"], indent=1, ensure_ascii=False))
+    res["platform_status_fin"] = etat_plateforme()
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nRésultats écrits dans {OUT.relative_to(ROOT)}")
+
+
+def claims_jeton(jeton):
+    p = jeton.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+
+
+def observabilite(etat):
+    """Cibles Prometheus, tableau de bord Grafana (6 panneaux alimentés), trace Zipkin complète."""
+    if "prometheus" not in etat:
+        return dict(actif=False, note="profil obs inactif : étape non vérifiée")
+    time.sleep(15)                      # au moins un scrape (10 s) après les dernières requêtes
+    out = dict(actif=True)
+
+    cibles = http_json(PROMETHEUS + "/api/v1/targets")["data"]["activeTargets"]
+    liste = [dict(job=t["labels"]["job"], instance=t["labels"]["instance"], etat=t["health"])
+             for t in sorted(cibles, key=lambda t: (t["labels"]["job"], t["labels"]["instance"]))]
+    out["prometheus"] = dict(cibles=liste, nb_cibles=len(liste), toutes_up=bool(liste) and all(c["etat"] == "up" for c in liste))
+
+    def requete(expr):
+        r = http_json(PROMETHEUS + "/api/v1/query?" + urllib.parse.urlencode({"query": expr}))["data"]["result"]
+        return [(m["metric"], float(m["value"][1])) for m in r]
+
+    out["metriques"] = dict(
+        alertes_creees=sum(v for _, v in requete("sum(ecosense_alerts_total)")),
+        alertes_par_type={m["type"]: v for m, v in requete("sum by (type) (ecosense_alerts_total)")},
+        previsions_archivees={f'{m["modele"]}/{m["source"]}': v
+                              for m, v in requete("sum by (modele, source) (ecosense_predictions_archived_total)")},
+        observations_importees={m["statut"]: v for m, v in requete("sum by (statut) (ecosense_observations_imported_total)")},
+        latence_modele_p95_ms={f'{m["route"]}': round(v * 1000, 2) for m, v in requete(
+            "histogram_quantile(0.95, sum by (le, route) (increase(ecosense_model_latency_seconds_bucket[1h])))")
+            if v == v},                  # NaN écarté (route sans observation)
+        disjoncteurs={f'{m["name"]}': m["state"] for m, v in requete(
+            'resilience4j_circuitbreaker_state{state=~"closed|open|half_open"} == 1')},
+        files_rabbitmq={m["queue"]: v for m, v in requete("sum by (queue) (rabbitmq_detailed_queue_messages_ready)")})
+
+    auth = "Basic " + base64.b64encode(
+        f'{os.environ["GRAFANA_ADMIN_USER"]}:{os.environ["GRAFANA_ADMIN_PASSWORD"]}'.encode()).decode()
+    d = http_json(GRAFANA + "/api/dashboards/uid/ecosense-plateforme", {"Authorization": auth})["dashboard"]
+    ds = http_json(GRAFANA + "/api/datasources/uid/prometheus/health", {"Authorization": auth})
+    panneaux = {}
+    for pan in d["panels"]:        # chaque requête de panneau est rejouée dans Prometheus (fenêtres 1 min élargies à 1 h)
+        n = 0
+        for t in pan["targets"]:
+            n += len(requete(t["expr"].replace("[1m]", "[1h]")))
+        panneaux[pan["title"]] = n
+    out["grafana"] = dict(tableau_de_bord=d["title"], source_prometheus=ds.get("status"),
+                          panneaux_series=panneaux, nb_panneaux=len(panneaux),
+                          tous_alimentes=all(v > 0 for v in panneaux.values()))
+
+    attendus = {"api-gateway", "prediction-service", "observation-service", "ai-inference"}
+    traces = http_json(ZIPKIN + "/api/v2/traces?" + urllib.parse.urlencode(
+        {"serviceName": "prediction-service", "limit": 300, "lookback": 3600000}))
+    trouvee = None
+    for t in traces:
+        if attendus <= {sp.get("localEndpoint", {}).get("serviceName") for sp in t}:
+            trouvee = t
+            break
+    z = dict(traces_examinees=len(traces), trace_complete=trouvee is not None)
+    if trouvee:
+        z["trace_id"] = trouvee[0]["traceId"]
+        z["spans"] = [dict(service=sp["localEndpoint"]["serviceName"], nom=sp.get("name"),
+                           duree_ms=round(sp.get("duration", 0) / 1000, 1))
+                      for sp in sorted(trouvee, key=lambda sp: sp.get("timestamp", 0))]
+    amqp = http_json(ZIPKIN + "/api/v2/traces?" + urllib.parse.urlencode(
+        {"serviceName": "environment-alert-service", "limit": 300, "lookback": 3600000}))
+    z["trace_amqp_observation_vers_alertes"] = any(
+        {"observation-service", "environment-alert-service"} <= {sp.get("localEndpoint", {}).get("serviceName") for sp in t}
+        for t in amqp)
+    out["zipkin"] = z
+    out["conforme"] = out["prometheus"]["toutes_up"] and out["grafana"]["tous_alimentes"] and z["trace_complete"]
+    return out
+
+
+def panne(fin):
+    """docker compose stop ai-inference : disjoncteur ouvert, 503 immédiat, import et consultation disponibles, reprise."""
+    corps = lambda: {"capteurCode": CAPTEUR, "modele": "GRU", "fin": f"{fin:%Y-%m-%dT%H:%M:%S}"}
+
+    def prevoir():
+        t = time.perf_counter()
+        code, rep = call("POST", f"{PRED}/api/predictions", corps(), timeout=60)
+        detail = ""
+        if code != 201 and isinstance(rep, str):
+            try:
+                detail = json.loads(rep).get("detail", "")
+            except ValueError:
+                detail = rep[:80]
+        return code, round((time.perf_counter() - t) * 1000, 1), detail
+
+    out = {}
+    code, ms, _ = prevoir()
+    out["avant_panne"] = dict(http=code, ms=ms, disjoncteur=etat_disjoncteur())
+
+    t0 = time.perf_counter()
+    c, sortie = docker("compose", "-p", PROJET, "stop", "ai-inference", timeout=120)
+    out["arret"] = dict(commande=f"docker compose -p {PROJET} stop ai-inference", code=c,
+                        duree_s=round(time.perf_counter() - t0, 1))
+    if c != 0:
+        out["erreur"] = sortie
+        out["conforme"] = False
+        return out
+
+    appels, ouverture = [], None
+    for k in range(1, 61):                       # jusqu'à l'ouverture du disjoncteur (fenêtre de 20, 50 %, 10 appels minimum)
+        code, ms, detail = prevoir()
+        appels.append(dict(n=k, http=code, ms=ms, detail=detail[:110]))
+        if code == 503 and "disjoncteur" in detail:
+            ouverture = k
+            break
+        time.sleep(0.2)
+    out["ouverture"] = dict(appel_du_503_disjoncteur=ouverture, appels_en_echec_avant=(ouverture - 1) if ouverture else None,
+                            premiers_appels=appels[:3], dernier_appels=appels[-3:], disjoncteur=etat_disjoncteur())
+
+    immediats = [prevoir() for _ in range(20)]
+    ms = [m for _, m, _ in immediats]
+    out["circuit_ouvert"] = dict(appels=len(immediats), codes=sorted({c for c, _, _ in immediats}),
+                                 mediane_ms=round(statistics.median(ms), 1), max_ms=max(ms),
+                                 tous_503_sous_1s=all(c == 503 and m < 1000 for c, m, _ in immediats),
+                                 detail=immediats[-1][2])
+
+    body, h = multipart(CSV_DEMO)
+    t = time.perf_counter()
+    code, rep = call("POST", f"{OBS}/api/data/import?capteurCode={CAPTEUR}", body, h)
+    imp = dict(http=code, duree_s=round(time.perf_counter() - t, 1))
+    if code == 201:
+        imp.update({k: rep[k] for k in ["nbLignes", "nbImportees", "nbDoublons"]})
+    lectures = {}
+    for nom, chemin in [("alertes", "/api/alerts?limite=1"), ("observations", f"/api/observations?capteurCode={CAPTEUR}&heures=3"),
+                        ("previsions_archivees", f"/api/predictions?capteurCode={CAPTEUR}&limite=1"),
+                        ("stats_alertes", "/api/alerts/stats")]:
+        lectures[nom] = call("GET", OBS + chemin)[0]
+    out["pendant_la_panne"] = dict(import_csv=imp, consultations=lectures,
+                                   disponibles=imp["http"] == 201 and all(v == 200 for v in lectures.values()))
+
+    t0 = time.perf_counter()
+    c, sortie = docker("compose", "-p", PROJET, "start", "ai-inference", timeout=120)
+    sequence, premiere = [], None
+    while time.perf_counter() - t0 < 240:
+        code, ms, detail = prevoir()
+        sequence.append(dict(t_s=round(time.perf_counter() - t0), http=code, ms=ms))
+        if code == 201:
+            premiere = round(time.perf_counter() - t0, 1)
+            break
+        time.sleep(2)
+    out["reprise"] = dict(redemarrage_code=c, premiere_prevision_201_apres_s=premiere, resume_sequence=
+                          [f'{e["t_s"]} s : {e["http"]}' for e in sequence[:: max(1, len(sequence) // 12)]] +
+                          ([f'{sequence[-1]["t_s"]} s : {sequence[-1]["http"]}'] if sequence else []),
+                          disjoncteur=etat_disjoncteur(), plateforme=etat_plateforme())
+    apres = [prevoir()[0] for _ in range(5)]
+    out["reprise"]["cinq_previsions_suivantes"] = apres
+    out["reprise"]["disjoncteur_apres"] = etat_disjoncteur()
+    out["conforme"] = bool(ouverture and out["circuit_ouvert"]["tous_503_sous_1s"] and out["pendant_la_panne"]["disponibles"]
+                           and premiere is not None and apres == [201] * 5)
+    return out
 
 
 def securite():

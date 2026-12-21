@@ -12,7 +12,7 @@ Règles de travail communes à toutes les étapes :
 | 3.1 | Eureka, Config Server, API Gateway, OpenFeign | Terminé | `9fa589b` | `docs/resultats_v2/validation_plateforme_passerelle.json` |
 | 3.2 | RabbitMQ : événements asynchrones, retry et DLQ, idempotence | Terminé | `53f561a` | `docs/resultats_v3/validation_plateforme_rabbitmq.json` |
 | 3.3 | Sécurité : Keycloak, OAuth2/OIDC, JWT, rôles | Terminé | `9449395` | `docs/resultats_v3/validation_plateforme_securite.json` |
-| 3.4 | Résilience, observabilité, livraison v2.0 | À faire | — | — |
+| 3.4 | Résilience, observabilité, livraison v2.0 | Terminé (tag `v2.0`) | `__HASH__` | `docs/resultats_v3/validation_plateforme_finale.json` |
 
 ## 3.1 — Eureka, Config Server, API Gateway, OpenFeign (terminé)
 
@@ -54,10 +54,39 @@ Réalisé (branches `feature/secrets-env`, `feature/keycloak`, `feature/security
   porteur est fait par `JwtRelayFilter`. Les lectures internes (`/api/observations`, `/api/predictions/values`)
   acceptent aussi `SERVICE` (jeton des appels OpenFeign).
 
-## 3.4 — Résilience, observabilité, livraison (à faire)
+## 3.4 — Résilience, observabilité, livraison (terminé)
 
-- Resilience4j (disjoncteur, retry, délais) sur les appels Feign et vers ai-inference.
-- Prometheus et Grafana : collecte des métriques actuator et RabbitMQ, tableaux de bord.
-- Zipkin : traçage distribué à travers la passerelle, les services et RabbitMQ.
-- LICENSE, README final, validation complète et captures d'écran.
-- Tag `v2.0`.
+Branches (toutes fusionnées dans `sprint3`) : `feature/corrections-3-3`, `feature/resilience`, `feature/metriques`,
+`feature/tracage`, `feature/observabilite`.
+
+- **Corrections du 3.3** : Chart.js 4.4.1 local (`frontend/vendor/`), audience JWT `ecosense-api` exigée par la
+  passerelle, les services et ai-inference.
+- **Résilience** : disjoncteur `aiInference` (20 appels, 50 %, 30 s ouvert, 3 en half-open, 503 ProblemDetail immédiat),
+  retry sur les GET seulement, règle ECART omise + WARN, `/actuator/health` et `/actuator/circuitbreakers`.
+- **Métriques** : `/actuator/prometheus`, timer `ecosense.prediction.latency`, compteurs `ecosense.alerts.created`,
+  `ecosense.predictions.archived` et `ecosense.observations.imported`, ai-inference `/metrics`, actuator de la
+  passerelle sur le port interne 8090.
+- **Traçage** : Brave + Zipkin, W3C sur HTTP, Feign et AMQP, traceId/spanId dans les logs, span ai-inference.
+- **Profil compose `obs`** : Prometheus 9090, Grafana 3001 (tableau de bord à 6 panneaux), Zipkin 9411 ;
+  `/api/platform/status` et le tableau de bord les affichent.
+- **Livraison** : `LICENSE.txt`, diagramme `docs/conception/01_architecture_globale.png`, README réécrit,
+  scripts Chrome en fr-FR, captures dans `docs/captures/` (15 images).
+
+Validation finale (21 décembre 2026, base vide, `validation_plateforme_finale.json`, conforme) : import 10 519/10 520,
+10 234 prévisions, 336 alertes, détections 10/10, 5/5, 5/5, 14 contrôles de sécurité conformes, latence client
+médiane 120 ms / p95 192 ms (200 appels après 20 de chauffe), 7 cibles Prometheus UP, 6 panneaux Grafana alimentés,
+trace Zipkin complète, test de panne conforme (503 en 31 ms en médiane circuit ouvert, import et consultation
+disponibles, 201 de nouveau 32 s après le redémarrage). Tests : `mvn -q clean verify` = 91 tests, pytest = 26 ;
+`scripts/test_tableau_de_bord.mjs` conforme pour operateur et admin.
+
+Corrections apportées pendant la passe finale : formulaire de connexion RabbitMQ attendu correctement dans
+`captures_plateforme.mjs` ; en-tête `Accept-Language` réduit à `fr-FR` dans `lib_chrome.mjs` (Grafana plante sur
+`fr-FR,fr;q=0.9` : « Invalid language tag »).
+
+### Écarts et limites
+
+- Port 15692 de RabbitMQ non publié (métriques internes), actuator de la passerelle sur le port interne 8090.
+- `docker-compose.yml` exige les variables Grafana même sans le profil `obs`.
+- Latence mesurée sur un poste de développement non dédié (autres applications ouvertes) ; à lire comme un ordre de grandeur.
+- Pendant une panne d'ai-inference, les 10 premiers appels échouent en ~2 s (délai de connexion) avant l'ouverture du disjoncteur.
+- Grafana et Zipkin restent en interface anglaise (Grafana ne gère pas bien l'en-tête de langue composé).

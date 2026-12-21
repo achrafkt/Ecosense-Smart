@@ -1,0 +1,555 @@
+{
+  "date": "2026-12-21T16:03:47",
+  "via": "http://localhost:8080 (api-gateway)",
+  "metriques_non_publiees": {
+    "port_public_8080_actuator_prometheus_http": 404
+  },
+  "sante": {
+    "api-gateway": "UP",
+    "observation": "UP",
+    "prediction": "UP",
+    "alertes": "UP",
+    "ai-inference": "UP",
+    "rabbitmq": "UP",
+    "keycloak": "UP",
+    "prometheus": "UP",
+    "grafana": "UP",
+    "zipkin": "UP"
+  },
+  "platform_status_debut": {
+    "observation-service": "UP",
+    "prediction-service": "UP",
+    "environment-alert-service": "UP",
+    "ai-inference": "UP",
+    "rabbitmq": "UP",
+    "keycloak": "UP",
+    "prometheus": "UP",
+    "grafana": "UP",
+    "zipkin": "UP"
+  },
+  "import": {
+    "http": 201,
+    "duree_s": 9.1,
+    "bilan": {
+      "id": 1,
+      "nomFichier": "jena_test_avec_anomalies.csv",
+      "capteurCode": "JENA-01",
+      "dateImport": "2026-12-21T16:03:51.175577448",
+      "nbLignes": 10520,
+      "nbImportees": 10519,
+      "nbIncompletes": 75,
+      "nbRejetees": 1,
+      "nbDoublons": 0,
+      "erreurs": [
+        "ligne 2502 : hors plage physique : temperature=283.6267"
+      ]
+    },
+    "rabbitmq": {
+      "mesures_valides_publiees": 10444,
+      "messages_observation_validated": 21,
+      "consommes": 21,
+      "remis": 0,
+      "duree_consommation_s": 3.6,
+      "alertes_apres_import": 5
+    }
+  },
+  "lot": {
+    "http": 200,
+    "duree_s": 32.1,
+    "resultat": {
+      "capteurCode": "JENA-01",
+      "modele": "GRU",
+      "debut": "2015-10-23T16:00:00",
+      "fin": "2016-12-31T23:00:00",
+      "fenetres": 10448,
+      "previsions": 10234,
+      "ignorees": 214,
+      "latenceModeleMs": 4403.8,
+      "latenceTotaleMs": 32032.795715,
+      "reevaluationAlertes": {
+        "mode": "asynchrone"
+      }
+    },
+    "rabbitmq": {
+      "alertes_a_la_reponse": 5,
+      "duree_reevaluation_asynchrone_s": 7.2,
+      "alertes_apres_reevaluation": 336
+    }
+  },
+  "detection": {
+    "pics_temperature": "10/10",
+    "pics_humidite": "5/5",
+    "pression_figee": "5/5",
+    "delai_capteur_fige_h": [
+      4,
+      4,
+      4,
+      4,
+      4
+    ],
+    "rejet_kelvin": true,
+    "alertes_total": 336,
+    "alertes_par_type": {
+      "ECART_PREVISION": 331,
+      "CAPTEUR_FIGE": 5
+    },
+    "alertes_hors_anomalies_injectees": 313,
+    "heures_evaluees": 10519,
+    "taux_alertes_hors_injection_pour_1000h": 29.76
+  },
+  "latence_ms": {
+    "appels": 200,
+    "appels_de_chauffe": 20,
+    "appels_ecartes_hors_201": {
+      "422": 6
+    },
+    "materiel": "CPU (conteneur ai-inference, tensorflow-cpu)",
+    "client_mediane": 120.2,
+    "client_p95": 192.4,
+    "modele_mediane": 3.98,
+    "modele_p95": 6.39
+  },
+  "securite": {
+    "conforme": true,
+    "cas": [
+      {
+        "jeton": "sans jeton",
+        "requete": "GET /api/alerts",
+        "attendu": 401,
+        "obtenu": 401
+      },
+      {
+        "jeton": "jeton invalide",
+        "requete": "GET /api/alerts",
+        "attendu": 401,
+        "obtenu": 401
+      },
+      {
+        "jeton": "jeton SERVICE (ecosense-services)",
+        "requete": "GET /api/alerts",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/alerts",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/alerts/stats",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/rules",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "operateur",
+        "requete": "POST /api/data/import",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "GET /api/data/imports",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "POST /api/predictions/batch",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "PUT /api/rules/1",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "operateur",
+        "requete": "POST /api/rules/reload",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "ADMIN (ecosense-validation)",
+        "requete": "GET /api/data/imports",
+        "attendu": 200,
+        "obtenu": 200
+      },
+      {
+        "jeton": "ADMIN (ecosense-validation)",
+        "requete": "POST /api/alerts/evaluate",
+        "attendu": 403,
+        "obtenu": 403
+      },
+      {
+        "jeton": "sans jeton",
+        "requete": "GET /api/platform/status",
+        "attendu": 200,
+        "obtenu": 200
+      }
+    ]
+  },
+  "rabbitmq": {
+    "idempotence": {
+      "mesures_rejouees": 49,
+      "messages": 2,
+      "alertes_avant": 336,
+      "alertes_apres": 336
+    },
+    "message_invalide": {
+      "delai_avant_dlq_s": 9.5,
+      "messages_en_dlq": 1,
+      "x_death": {
+        "raison": "rejected",
+        "file": "alert.observations.q",
+        "echange": "ecosense.events"
+      }
+    },
+    "ecosense_events": {
+      "publies": 581,
+      "routes": 361
+    },
+    "files": {
+      "alert.observations.q": {
+        "prets": 0,
+        "non_acquittes": 0,
+        "consommateurs": 1,
+        "publies": 24,
+        "acquittes": 23,
+        "remis": 0
+      },
+      "alert.predictions.q": {
+        "prets": 0,
+        "non_acquittes": 0,
+        "consommateurs": 1,
+        "publies": 1,
+        "acquittes": 1,
+        "remis": 0
+      },
+      "notification.q": {
+        "prets": 336,
+        "non_acquittes": 0,
+        "consommateurs": 0,
+        "publies": 336,
+        "acquittes": 0,
+        "remis": 0
+      },
+      "alert.observations.q.dlq": {
+        "prets": 1,
+        "non_acquittes": 0,
+        "consommateurs": 0,
+        "publies": 0,
+        "acquittes": 0,
+        "remis": 0
+      },
+      "alert.predictions.q.dlq": {
+        "prets": 0,
+        "non_acquittes": 0,
+        "consommateurs": 0,
+        "publies": 0,
+        "acquittes": 0,
+        "remis": 0
+      }
+    },
+    "notification_q_alert_events": 336,
+    "alertes_total": 336
+  },
+  "jeton_validation": {
+    "client": "ecosense-validation",
+    "duree_de_vie_s": 300,
+    "demandes": 1,
+    "renouvellements": [],
+    "marge_renouvellement_s": 60,
+    "audience": "ecosense-api"
+  },
+  "capteurs": {
+    "codes": [
+      "JENA-01"
+    ],
+    "test_secu_absent": true
+  },
+  "observabilite": {
+    "actif": true,
+    "prometheus": {
+      "cibles": [
+        {
+          "job": "ai-inference",
+          "instance": "ai-inference:8000",
+          "etat": "up"
+        },
+        {
+          "job": "api-gateway",
+          "instance": "api-gateway:8090",
+          "etat": "up"
+        },
+        {
+          "job": "environment-alert-service",
+          "instance": "environment-alert-service:8083",
+          "etat": "up"
+        },
+        {
+          "job": "observation-service",
+          "instance": "observation-service:8081",
+          "etat": "up"
+        },
+        {
+          "job": "prediction-service",
+          "instance": "prediction-service:8082",
+          "etat": "up"
+        },
+        {
+          "job": "rabbitmq",
+          "instance": "rabbitmq:15692",
+          "etat": "up"
+        },
+        {
+          "job": "rabbitmq-queues",
+          "instance": "rabbitmq:15692",
+          "etat": "up"
+        }
+      ],
+      "nb_cibles": 7,
+      "toutes_up": true
+    },
+    "metriques": {
+      "alertes_creees": 336.0,
+      "alertes_par_type": {
+        "CAPTEUR_FIGE": 5.0,
+        "ECART_PREVISION": 331.0
+      },
+      "previsions_archivees": {
+        "GRU/DEMANDE": 220.0,
+        "GRU/LOT": 10234.0
+      },
+      "observations_importees": {
+        "doublon": 0.0,
+        "incomplete": 75.0,
+        "rejetee": 1.0,
+        "valide": 10444.0
+      },
+      "latence_modele_p95_ms": {
+        "predict": 24.95
+      },
+      "disjoncteurs": {
+        "aiInference": "closed"
+      },
+      "files_rabbitmq": {
+        "alert.predictions.q": 0.0,
+        "alert.observations.q.dlq": 1.0,
+        "notification.q": 336.0,
+        "alert.predictions.q.dlq": 0.0,
+        "alert.observations.q": 0.0
+      }
+    },
+    "grafana": {
+      "tableau_de_bord": "EcoSense Smart — plateforme",
+      "source_prometheus": "OK",
+      "panneaux_series": {
+        "Latence p50 / p95 par route (passerelle)": 6,
+        "Latence du modèle (ai-inference)": 6,
+        "Prévisions par minute": 2,
+        "Alertes par type": 2,
+        "Profondeur des files RabbitMQ": 10,
+        "État des disjoncteurs": 1
+      },
+      "nb_panneaux": 6,
+      "tous_alimentes": true
+    },
+    "zipkin": {
+      "traces_examinees": 300,
+      "trace_complete": true,
+      "trace_id": "6b294e35328fb7cbd097079ce39b54f5",
+      "spans": [
+        {
+          "service": "api-gateway",
+          "nom": "http post",
+          "duree_ms": 94.4
+        },
+        {
+          "service": "api-gateway",
+          "nom": "http post",
+          "duree_ms": 90.2
+        },
+        {
+          "service": "prediction-service",
+          "nom": "http post /api/predictions",
+          "duree_ms": 88.4
+        },
+        {
+          "service": "prediction-service",
+          "nom": "http get",
+          "duree_ms": 10.0
+        },
+        {
+          "service": "observation-service",
+          "nom": "http get /api/observations",
+          "duree_ms": 8.6
+        },
+        {
+          "service": "prediction-service",
+          "nom": "http post",
+          "duree_ms": 18.3
+        },
+        {
+          "service": "ai-inference",
+          "nom": "post /predict",
+          "duree_ms": 15.0
+        },
+        {
+          "service": "prediction-service",
+          "nom": "ecosense.events/prediction.created send",
+          "duree_ms": 0.4
+        }
+      ],
+      "trace_amqp_observation_vers_alertes": true
+    },
+    "conforme": true
+  },
+  "panne": {
+    "avant_panne": {
+      "http": 201,
+      "ms": 102.9,
+      "disjoncteur": "CLOSED"
+    },
+    "arret": {
+      "commande": "docker compose -p ecosense-s3 stop ai-inference",
+      "code": 0,
+      "duree_s": 1.4
+    },
+    "ouverture": {
+      "appel_du_503_disjoncteur": 11,
+      "appels_en_echec_avant": 10,
+      "premiers_appels": [
+        {
+          "n": 1,
+          "http": 503,
+          "ms": 2059.0,
+          "detail": "ai-inference injoignable : Connect timed out executing POST http://ai-inference/predict"
+        },
+        {
+          "n": 2,
+          "http": 503,
+          "ms": 2050.3,
+          "detail": "ai-inference injoignable : Connect timed out executing POST http://ai-inference/predict"
+        },
+        {
+          "n": 3,
+          "http": 503,
+          "ms": 2031.7,
+          "detail": "ai-inference injoignable : Connect timed out executing POST http://ai-inference/predict"
+        }
+      ],
+      "dernier_appels": [
+        {
+          "n": 9,
+          "http": 503,
+          "ms": 2063.5,
+          "detail": "ai-inference injoignable : Connect timed out executing POST http://ai-inference/predict"
+        },
+        {
+          "n": 10,
+          "http": 503,
+          "ms": 2059.5,
+          "detail": "ai-inference injoignable : Connect timed out executing POST http://ai-inference/predict"
+        },
+        {
+          "n": 11,
+          "http": 503,
+          "ms": 56.0,
+          "detail": "ai-inference indisponible : disjoncteur aiInference ouvert, nouvel essai dans quelques secondes"
+        }
+      ],
+      "disjoncteur": "OPEN"
+    },
+    "circuit_ouvert": {
+      "appels": 20,
+      "codes": [
+        503
+      ],
+      "mediane_ms": 30.6,
+      "max_ms": 53.0,
+      "tous_503_sous_1s": true,
+      "detail": "ai-inference indisponible : disjoncteur aiInference ouvert, nouvel essai dans quelques secondes"
+    },
+    "pendant_la_panne": {
+      "import_csv": {
+        "http": 201,
+        "duree_s": 0.5,
+        "nbLignes": 10520,
+        "nbImportees": 0,
+        "nbDoublons": 10519
+      },
+      "consultations": {
+        "alertes": 200,
+        "observations": 200,
+        "previsions_archivees": 200,
+        "stats_alertes": 200
+      },
+      "disponibles": true
+    },
+    "reprise": {
+      "redemarrage_code": 0,
+      "premiere_prevision_201_apres_s": 32.3,
+      "resume_sequence": [
+        "2 s : 503",
+        "4 s : 503",
+        "6 s : 503",
+        "8 s : 503",
+        "10 s : 503",
+        "12 s : 503",
+        "14 s : 503",
+        "16 s : 503",
+        "18 s : 503",
+        "20 s : 503",
+        "22 s : 503",
+        "24 s : 503",
+        "26 s : 503",
+        "28 s : 503",
+        "30 s : 503",
+        "32 s : 201",
+        "32 s : 201"
+      ],
+      "disjoncteur": "HALF_OPEN",
+      "plateforme": {
+        "observation-service": "UP",
+        "prediction-service": "UP",
+        "environment-alert-service": "UP",
+        "ai-inference": "UP",
+        "rabbitmq": "UP",
+        "keycloak": "UP",
+        "prometheus": "UP",
+        "grafana": "UP",
+        "zipkin": "UP"
+      },
+      "cinq_previsions_suivantes": [
+        201,
+        201,
+        201,
+        201,
+        201
+      ],
+      "disjoncteur_apres": "CLOSED"
+    },
+    "conforme": true
+  },
+  "platform_status_fin": {
+    "observation-service": "UP",
+    "prediction-service": "UP",
+    "environment-alert-service": "UP",
+    "ai-inference": "UP",
+    "rabbitmq": "UP",
+    "keycloak": "UP",
+    "prometheus": "UP",
+    "grafana": "UP",
+    "zipkin": "UP"
+  }
+}

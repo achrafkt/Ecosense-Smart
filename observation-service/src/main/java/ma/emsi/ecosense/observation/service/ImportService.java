@@ -12,6 +12,8 @@ import ma.emsi.ecosense.observation.events.TraceContext;
 import ma.emsi.ecosense.observation.repository.CapteurRepository;
 import ma.emsi.ecosense.observation.repository.ImportBatchRepository;
 import ma.emsi.ecosense.observation.repository.ObservationRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,13 +36,24 @@ public class ImportService {
     private final ImportBatchRepository imports;
     private final ApplicationEventPublisher evenements;
     private final CsvObservationParser parser = new CsvObservationParser();
+    private final MeterRegistry metriques;
+
+    /** Lignes importées par statut : valide, incomplete (stockée, valeur manquante), rejetee, doublon. */
+    public static final String METRIQUE_IMPORT = "ecosense.observations.imported";
 
     public ImportService(CapteurRepository capteurs, ObservationRepository observations, ImportBatchRepository imports,
-                         ApplicationEventPublisher evenements) {
+                         ApplicationEventPublisher evenements, MeterRegistry metriques) {
         this.capteurs = capteurs;
         this.observations = observations;
         this.imports = imports;
         this.evenements = evenements;
+        this.metriques = metriques;
+        for (String statut : List.of("valide", "incomplete", "rejetee", "doublon")) compteur(statut);   // séries à 0
+    }
+
+    private Counter compteur(String statut) {
+        return Counter.builder(METRIQUE_IMPORT).description("Lignes de mesures importées, par statut")
+                .tag("statut", statut).register(metriques);   // Prometheus : ecosense_observations_imported_total
     }
 
     @Transactional
@@ -82,6 +95,10 @@ public class ImportService {
 
         List<Observation> sauvees = observations.saveAll(aStocker);
         batch.setBilan(rows.size(), valides + incompletes, incompletes, rejetees, doublons);
+        compteur("valide").increment(valides);
+        compteur("incomplete").increment(incompletes);
+        compteur("rejetee").increment(rejetees);
+        compteur("doublon").increment(doublons);
         log.info("Import {} ({}) : {} lignes, {} stockées dont {} incomplètes, {} rejetées, {} doublons",
                 nomFichier, capteurCode, rows.size(), valides + incompletes, incompletes, rejetees, doublons);
 

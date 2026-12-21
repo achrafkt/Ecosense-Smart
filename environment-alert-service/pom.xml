@@ -66,6 +66,31 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
         <dependency>
+            <!-- métriques Micrometer au format Prometheus : /actuator/prometheus (réseau interne) -->
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
+            <!-- traçage distribué : pont Brave, propagation W3C (traceparent) -->
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+        <dependency>
+            <!-- export des spans vers Zipkin (management.zipkin.tracing.endpoint) -->
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
+        </dependency>
+        <dependency>
+            <!-- observation des appels OpenFeign : propagation du contexte de trace aux services appelés -->
+            <groupId>io.github.openfeign</groupId>
+            <artifactId>feign-micrometer</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Resilience4j : disjoncteur (ai-inference) et nouvelles tentatives (lectures GET) ; état exposé par actuator -->
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-circuitbreaker-resilience4j</artifactId>
+        </dependency>
+        <dependency>
             <!-- resource server JWT (Keycloak) : signature (JWKS), émetteur, rôles -> @PreAuthorize -->
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>

@@ -2,6 +2,9 @@
   "realm": "ecosense",
   "displayName": "EcoSense Smart",
   "enabled": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr", "en"],
+  "defaultLocale": "fr",
   "sslRequired": "external",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
@@ -87,7 +90,13 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:3000/*"
-      }
+      },
+      "protocolMappers": [
+        {"name": "audience ecosense-api", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "consentRequired": false,
+         "config": {"included.custom.audience": "ecosense-api", "access.token.claim": "true",
+                    "id.token.claim": "false", "introspection.token.claim": "true"}}
+      ]
     },
     {
       "clientId": "ecosense-services",
@@ -100,7 +109,13 @@
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {"name": "audience ecosense-api", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "consentRequired": false,
+         "config": {"included.custom.audience": "ecosense-api", "access.token.claim": "true",
+                    "id.token.claim": "false", "introspection.token.claim": "true"}}
+      ]
     },
     {
       "clientId": "ecosense-validation",
@@ -113,7 +128,13 @@
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {"name": "audience ecosense-api", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "consentRequired": false,
+         "config": {"included.custom.audience": "ecosense-api", "access.token.claim": "true",
+                    "id.token.claim": "false", "introspection.token.claim": "true"}}
+      ]
     }
   ]
 }

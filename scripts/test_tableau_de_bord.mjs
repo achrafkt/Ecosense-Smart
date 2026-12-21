@@ -7,100 +7,15 @@
 // Pour operateur puis admin : connexion par le formulaire Keycloak (PKCE), ouverture des 4 onglets, relevé des
 // erreurs JavaScript, des messages console d'erreur et des réponses HTTP >= 400, visibilité des boutons réservés à
 // ADMIN, capture d'écran de chaque onglet, rafraîchissement du jeton, puis déconnexion. Code de sortie 0 si tout est conforme.
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { attendre, attendreQue, env, evaluer, lancerChrome, session } from "./lib_chrome.mjs";
 
-const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const URL_TB = "http://localhost:3000/";
 const CAPTURES = process.argv[2] ? resolve(process.argv[2]) : null;
 const ONGLETS = ["mesures", "previsions", "alertes", "regles"];
 // boutons réservés à ADMIN, vérifiés quand leur onglet est affiché
 const BOUTONS_ADMIN = { mesures: ["#importCard"], previsions: ["#batchCard"], regles: ["#reloadRules", ".rule-edit"] };
-
-function env() {
-  const out = { ...process.env };
-  const f = join(RACINE, ".env");
-  if (existsSync(f)) {
-    for (const l of readFileSync(f, "utf8").split(/\r?\n/)) {
-      const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-      if (m && out[m[1]] === undefined) out[m[1]] = m[2];
-    }
-  }
-  return out;
-}
-
-function chrome() {
-  const c = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome", "/usr/bin/chromium",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].filter(Boolean);
-  const p = c.find((x) => existsSync(x));
-  if (!p) throw new Error("Chrome introuvable (variable CHROME)");
-  return p;
-}
-
-const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
-
-class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.attente = new Map(); this.ecouteurs = []; }
-  static async ouvrir(url) {
-    const ws = new WebSocket(url);
-    await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });
-    const c = new Cdp(ws);
-    ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.id && c.attente.has(m.id)) {
-        const { ok, ko } = c.attente.get(m.id); c.attente.delete(m.id);
-        m.error ? ko(new Error(m.error.message)) : ok(m.result);
-      } else if (m.method) c.ecouteurs.forEach((f) => f(m));
-    };
-    return c;
-  }
-  envoyer(method, params = {}, sessionId) {
-    const id = ++this.id;
-    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((ok, ko) => this.attente.set(id, { ok, ko }));
-  }
-}
-
-async function session(cdp, journal) {
-  const { targetId } = await cdp.envoyer("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await cdp.envoyer("Target.attachToTarget", { targetId, flatten: true });
-  const s = (m, p) => cdp.envoyer(m, p, sessionId);
-  cdp.ecouteurs.push((m) => {
-    if (m.sessionId !== sessionId) return;
-    if (m.method === "Runtime.exceptionThrown") {
-      const d = m.params.exceptionDetails;
-      journal.exceptions.push(`${d.exception?.description || d.text} (${d.url || ""}:${d.lineNumber})`);
-    } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
-      journal.console.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
-    } else if (m.method === "Network.responseReceived" && m.params.response.status >= 400) {
-      journal.http.push(`${m.params.response.status} ${m.params.response.url}`);
-    } else if (m.method === "Network.loadingFailed" && !m.params.canceled) {
-      journal.http.push(`échec ${m.params.errorText} (${m.params.type})`);
-    }
-  });
-  await s("Page.enable"); await s("Runtime.enable"); await s("Network.enable");
-  await s("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-  return { s, fermer: () => cdp.envoyer("Target.closeTarget", { targetId }) };
-}
-
-async function evaluer(s, expr) {
-  const r = await s("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-  if (r.exceptionDetails) throw new Error(`${expr} : ${r.exceptionDetails.text}`);
-  return r.result.value;
-}
-
-async function attendreQue(s, expr, delai = 20000, quoi = expr) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < delai) {
-    try { if (await evaluer(s, expr)) return; } catch { /* navigation en cours */ }
-    await attendre(200);
-  }
-  throw new Error(`délai dépassé : ${quoi}`);
-}
 
 async function capture(s, nom) {
   if (!CAPTURES) return;
@@ -121,7 +36,9 @@ async function scenario(cdp, utilisateur, motDePasse) {
   await attendreQue(s, "location.origin === 'http://localhost:3000' && !document.querySelector('#user').hidden",
     20000, "retour au tableau de bord, connecté");
   r.en_tete = await evaluer(s, "({ utilisateur: document.querySelector('#userName').textContent, role: document.querySelector('#userRole').textContent, deconnexion: !!document.querySelector('#logoutBtn') })");
-  await attendreQue(s, "document.querySelectorAll('#status .pill.up').length === 6", 20000, "6 services UP dans l'en-tête");
+  // 6 pastilles de base, +3 (prometheus, grafana, zipkin) si le profil compose « obs » est actif : toutes UP
+  await attendreQue(s, "(n => n >= 6 && document.querySelectorAll('#status .pill.up').length === n)(document.querySelectorAll('#status .pill').length)",
+    20000, "toutes les pastilles de l'en-tête UP (6 ou 9)");
   r.etat_plateforme = await evaluer(s, "[...document.querySelectorAll('#status .pill')].map(p => p.textContent + ':' + (p.classList.contains('up') ? 'UP' : 'DOWN'))");
 
   const contenu = {
@@ -141,6 +58,15 @@ async function scenario(cdp, utilisateur, motDePasse) {
     };
     for (const b of BOUTONS_ADMIN[o] || []) {
       r.boutons_admin_visibles[b] = await evaluer(s, `[...document.querySelectorAll('${b}')].some(e => e.offsetParent !== null)`);
+    }
+    if (o === "previsions") {    // onglet rempli avant la capture : prévisions GRU et Transformer à partir de la dernière mesure
+      await evaluer(s, "document.querySelector('#compareBtn').click(), true");
+      await attendreQue(s, "!!document.querySelector('#predTable table') && !document.querySelector('#compareBtn').disabled",
+        30000, "prévisions affichées (GRU et Transformer)");
+      await attendre(1200);
+      r.previsions_lignes = await evaluer(s, "document.querySelectorAll('#predTable tr').length - 1");
+      // langue du navigateur : 31/12/2016 (fr-FR) et non 12/31/2016
+      r.format_date = await evaluer(s, "new Intl.DateTimeFormat(navigator.language).format(new Date(2016, 11, 31)) + ' (' + navigator.language + ')'");
     }
     if (o === "regles") r.regles = await evaluer(s, "document.querySelectorAll('#rulesTable tr').length - 1");
     if (o === "alertes") r.alertes_total = await evaluer(s, "document.querySelector('#stats .stat .v')?.textContent");
@@ -170,22 +96,14 @@ const e = env();
 const comptes = [["operateur", e.ECOSENSE_OPERATEUR_PASSWORD || "operateur", false],
                  ["admin", e.ECOSENSE_ADMIN_PASSWORD || "admin", true]];
 if (CAPTURES) mkdirSync(CAPTURES, { recursive: true });
-const profil = mkdtempSync(join(tmpdir(), "ecosense-chrome-"));
-const port = 9333;
-const proc = spawn(chrome(), ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profil}`,
-  "--no-first-run", "--no-default-browser-check", "--disable-extensions", "about:blank"], { stdio: "ignore" });
 let code = 1;
+let chrome;
 try {
-  let ws;
-  for (let i = 0; i < 50 && !ws; i++) {
-    try { ws = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl; }
-    catch { await attendre(200); }
-  }
-  const cdp = await Cdp.ouvrir(ws);
+  chrome = await lancerChrome(9333);
   const resultats = [];
   let conforme = true;
   for (const [u, mdp, admin] of comptes) {
-    const r = await scenario(cdp, u, mdp);
+    const r = await scenario(chrome.cdp, u, mdp);
     const erreurs = r.erreurs.exceptions.length + r.erreurs.console.length + r.erreurs.http.length;
     const boutonsOk = Object.values(r.boutons_admin_visibles).every((v) => v === admin);
     r.conforme = erreurs === 0 && boutonsOk && r.en_tete.role === (admin ? "ADMIN" : "OPERATEUR")
@@ -196,12 +114,9 @@ try {
   }
   console.log(JSON.stringify(resultats, null, 2));
   code = conforme ? 0 : 2;
-  cdp.ws.close();
 } catch (err) {
   console.error("ÉCHEC :", err.message);
 } finally {
-  proc.kill();
-  await attendre(500);
-  try { rmSync(profil, { recursive: true, force: true }); } catch { /* profil verrouillé */ }
+  if (chrome) await chrome.arreter();
 }
 process.exit(code);

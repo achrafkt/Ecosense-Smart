@@ -5,6 +5,7 @@ import ma.emsi.ecosense.prediction.client.ObservationClient;
 import ma.emsi.ecosense.prediction.dto.AiDtos;
 import ma.emsi.ecosense.prediction.dto.ObservationDto;
 import ma.emsi.ecosense.prediction.service.InputRejectedException;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +46,8 @@ class PredictionApiIntegrationTest {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private MeterRegistry metriques;
     @MockBean
     private ObservationClient observations;
     @MockBean
@@ -78,6 +82,11 @@ class PredictionApiIntegrationTest {
                 .andExpect(jsonPath("$.valeurs", hasSize(20)))
                 .andExpect(jsonPath("$.latenceModeleMs").value(2.5))
                 .andExpect(jsonPath("$.dateEmission").value(startsWith("2016-06-03T23:00")));
+        // métriques métier : timer ecosense.prediction.latency et compteur ecosense.predictions.archived
+        assertThat(metriques.get("ecosense.prediction.latency").tags("modele", "GRU", "source", "DEMANDE").timer().count())
+                .isEqualTo(1);
+        assertThat(metriques.get("ecosense.predictions.archived").tags("modele", "GRU", "source", "DEMANDE").counter().count())
+                .isEqualTo(1.0);
 
         mvc.perform(post("/api/predictions").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isCreated());

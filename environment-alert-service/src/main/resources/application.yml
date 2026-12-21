@@ -2,6 +2,12 @@ server:
   port: ${SERVER_PORT:8083}
 
 spring:
+  rabbitmq:
+    template:
+      observation-enabled: true          # publication : span + en-tête traceparent dans le message
+    listener:
+      simple:
+        observation-enabled: true        # consommation : le span reprend la trace du message
   application:
     name: environment-alert-service
   security:
@@ -11,6 +17,7 @@ spring:
           # clés publiques lues à la demande (pas d'appel à Keycloak au démarrage) ; émetteur vérifié
           jwk-set-uri: ${ecosense.keycloak.jwk-set-uri}
           issuer-uri: ${ecosense.keycloak.issuer}
+          audiences: ${ecosense.keycloak.audience}   # aud exigée (mapper d'audience des clients Keycloak)
       client:
         registration:
           ecosense-services:             # appels OpenFeign sortants (security.FeignOAuth2Config)
@@ -43,10 +50,46 @@ eureka:
     lease-renewal-interval-in-seconds: 10
 
 management:
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}     # 100 % des requêtes (démonstration)
+    propagation:
+      type: w3c                          # en-tête traceparent (HTTP et messages AMQP)
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+  observations:
+    enable:
+      spring:
+        security: false                  # pas de spans « security filterchain » : traces plus lisibles
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true     # latence p50/p95 calculée par Prometheus (histogram_quantile)
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus,circuitbreakers,retries
+  endpoint:
+    health:
+      show-details: always             # état des disjoncteurs ; port non publié (réseau interne)
+
+resilience4j:
+  retry:
+    configs:
+      lecture:                         # GET rejouables : 1 appel + 2 nouvelles tentatives, 500 ms puis 1 s
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exception-predicate: ma.emsi.ecosense.alert.client.LectureRejouable
+    instances:
+      observationService:              # GET /api/observations (client.ObservationClient)
+        base-config: lecture
+      predictionValues:                # GET /api/predictions/values (client.PredictionClient)
+        base-config: lecture
 
 springdoc:
   swagger-ui:
@@ -56,6 +99,11 @@ ecosense:
   security:
     enabled: true                      # false : aucune vérification (tests existants, sans Keycloak)
   keycloak:                            # profil docker : config-repo/application-docker.yml
+    audience: ecosense-api
     issuer: http://localhost:8180/realms/ecosense
     jwk-set-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/certs
     token-uri: http://localhost:8180/realms/ecosense/protocol/openid-connect/token
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "   # traceId et spanId dans chaque ligne

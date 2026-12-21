@@ -43,6 +43,12 @@ class ApiGatewayRoutingTest {
                 ex.getResponseBody().write(b);
                 ex.close();
             });
+            s.createContext("/-/healthy", ex -> {                 // Prometheus (profil obs), seul présent ici
+                byte[] b = "Prometheus Server is Healthy.".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            });
             s.createContext("/health/ready", ex -> {              // Keycloak, port de management
                 byte[] b = "{\"status\": \"UP\", \"checks\": []}".getBytes(StandardCharsets.UTF_8);
                 ex.getResponseHeaders().add("Content-Type", "application/json");
@@ -75,6 +81,10 @@ class ApiGatewayRoutingTest {
         r.add("ecosense.rabbitmq.management-url", () -> uri);
         r.add("ecosense.rabbitmq.password", () -> "mot-de-passe-de-test");
         r.add("ecosense.keycloak.health-url", () -> uri + "/health/ready");
+        r.add("ecosense.observability.prometheus-url", () -> uri + "/-/healthy");
+        // grafana et zipkin : hôtes introuvables (profil obs inactif) -> absents de la réponse
+        r.add("ecosense.observability.grafana-url", () -> "http://grafana.introuvable.invalid:3000/api/health");
+        r.add("ecosense.observability.zipkin-url", () -> "http://zipkin.introuvable.invalid:9411/health");
     }
 
     @AfterAll
@@ -140,7 +150,10 @@ class ApiGatewayRoutingTest {
                 .expectBody().jsonPath("$.ai-inference").isEqualTo("UP")
                 .jsonPath("$.observation-service").isEqualTo("UP")
                 .jsonPath("$.rabbitmq").isEqualTo("UP")
-                .jsonPath("$.keycloak").isEqualTo("UP");
+                .jsonPath("$.keycloak").isEqualTo("UP")
+                .jsonPath("$.prometheus").isEqualTo("UP")          // profil obs : présent si son hôte est résolu
+                .jsonPath("$.grafana").doesNotExist()
+                .jsonPath("$.zipkin").doesNotExist();
         String attendu = "Basic " + java.util.Base64.getEncoder()
                 .encodeToString("api-gateway:mot-de-passe-de-test".getBytes(StandardCharsets.UTF_8));
         assertThat(RECUS_RABBIT).contains(attendu);

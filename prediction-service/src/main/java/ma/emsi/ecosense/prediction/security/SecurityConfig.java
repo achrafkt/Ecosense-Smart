@@ -14,7 +14,7 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * Resource server JWT (Keycloak) : toute requête /api/** exige un jeton valide (401 sinon) ; les droits par route
  * sont posés par @PreAuthorize sur les contrôleurs (403 si le rôle manque), selon la même matrice que la passerelle.
- * Publics (réseau interne) : actuator health et prometheus, documentation OpenAPI.
+ * Publics (réseau interne, port non publié) : actuator health, prometheus, circuitbreakers et retries, OpenAPI.
  * Les consommateurs RabbitMQ ne passent pas par HTTP : ils ne sont pas concernés.
  * ecosense.security.enabled=false (tests sans Keycloak) : voir {@link OpenSecurityConfig}.
  */
@@ -24,6 +24,7 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     static final String[] PUBLIC = {"/actuator/health", "/actuator/health/**", "/actuator/prometheus",
+            "/actuator/circuitbreakers", "/actuator/circuitbreakers/**", "/actuator/retries", "/actuator/retries/**",
             "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error"};
 
     @Bean
