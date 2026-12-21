@@ -59,7 +59,7 @@ export class Cdp {
 export async function lancerChrome(port = 9333) {
   const profil = mkdtempSync(join(tmpdir(), "ecosense-chrome-"));
   const proc = spawn(cheminChrome(), ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profil}`,
-    `--lang=${LANGUE}`, `--accept-lang=${LANGUE},fr`, "--force-device-scale-factor=1", "--hide-scrollbars",
+    `--lang=${LANGUE}`, `--accept-lang=${LANGUE}`, "--force-device-scale-factor=1", "--hide-scrollbars",
     "--no-first-run", "--no-default-browser-check", "--disable-extensions", "about:blank"], { stdio: "ignore" });
   let ws;
   for (let i = 0; i < 50 && !ws; i++) {
@@ -100,7 +100,7 @@ export async function session(cdp, journal, { largeur = 1440, hauteur = 1000 } =
   await s("Page.enable"); await s("Runtime.enable"); await s("Network.enable");
   await s("Emulation.setLocaleOverride", { locale: LANGUE }).catch(() => {});
   await s("Emulation.setUserAgentOverride", { userAgent: (await s("Browser.getVersion").catch(() => ({}))).userAgent
-    || "Mozilla/5.0", acceptLanguage: `${LANGUE},fr;q=0.9` }).catch(() => {});
+    || "Mozilla/5.0", acceptLanguage: LANGUE }).catch(() => {});
   await s("Emulation.setDeviceMetricsOverride", { width: largeur, height: hauteur, deviceScaleFactor: 1, mobile: false });
   return { s, fermer: () => cdp.envoyer("Target.closeTarget", { targetId }) };
 }

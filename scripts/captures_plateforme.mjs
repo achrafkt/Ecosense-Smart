@@ -64,7 +64,9 @@ try {
   await capturer(s, "eureka.png", { delai: 1500 });
 
   // 3. RabbitMQ : échanges et files (console de management, compte ecosense-admin)
-  await aller(s, "http://localhost:15672/#/", "!!document.querySelector('input[name=username]') || location.hash.includes('/')");
+  await s("Page.navigate", { url: "http://localhost:15672/#/" });
+  // le formulaire de connexion est rendu après le chargement : on l'attend (absent si une session existe déjà)
+  await attendreQue(s, "!!document.querySelector('input[name=username]')", 10000, "formulaire RabbitMQ").catch(() => {});
   if (await evaluer(s, "!!document.querySelector('input[name=username]')")) {
     await remplir(s, "input[name=username]", e.RABBITMQ_ADMIN_USER || "ecosense-admin");
     await remplir(s, "input[name=password]", e.RABBITMQ_ADMIN_PASSWORD);

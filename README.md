@@ -210,7 +210,21 @@ bout (200 appels après 20 appels de chauffe), idempotence et DLQ, contrôles 40
 Prometheus, panneaux Grafana, trace Zipkin) et **test de panne** (arrêt d'ai-inference), puis écrit
 `docs/resultats_v3/validation_plateforme_finale.json`.
 
-__VALIDATION_FINALE__
+Résultats de la passe finale (21 décembre 2026, base vide, `validation_plateforme_finale.json`, `conforme: true`) :
+
+| Contrôle | Résultat |
+|---|---|
+| Import de `jena_test_avec_anomalies.csv` | 10 519 lignes importées sur 10 520 (1 rejetée : kelvin ; 75 incomplètes), 9,1 s |
+| Prévisions GRU en lot | 10 234 prévisions (214 fenêtres ignorées), 32 s, réévaluation des alertes asynchrone |
+| Alertes | 336 (331 écart de prévision, 5 capteur figé), 29,8 pour 1 000 h hors anomalies injectées |
+| Détection des anomalies injectées | pics de température 10/10, pics d'humidité 5/5, pression figée 5/5 (détectée en 4 h), kelvin rejeté |
+| Latence de bout en bout `POST /api/predictions` | médiane 120 ms, p95 192 ms sur 200 appels réussis après 20 de chauffe (CPU, 6 appels 422 écartés) ; modèle : médiane 4,0 ms, p95 6,4 ms |
+| Sécurité | 14 contrôles 401 / 403 / 200 conformes |
+| RabbitMQ | idempotence (336 alertes avant et après rejeu), message invalide en DLQ après 3 tentatives (9,5 s) |
+| Observabilité | 7 cibles Prometheus UP, 6 panneaux Grafana alimentés, trace Zipkin complète passerelle → prediction → observation → ai-inference |
+| Panne d'ai-inference | 10 échecs (~2 s chacun) puis disjoncteur ouvert : 503 en 31 ms en médiane (max 53 ms) sur 20 appels ; import et consultations toujours en 200/201 ; premier 201 32 s après le redémarrage, disjoncteur refermé |
+
+La latence a été mesurée sur un poste de développement non dédié (autres applications ouvertes) : à lire comme un ordre de grandeur.
 
 Résultats des sprints précédents, conservés : `docs/resultats_v3/validation_plateforme_securite.json` (3.3),
 `validation_plateforme_rabbitmq.json` (3.2), `docs/resultats_v2/validation_plateforme_passerelle.json` (3.1) et
