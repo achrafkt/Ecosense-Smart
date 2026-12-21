@@ -12,7 +12,7 @@ Règles de travail communes à toutes les étapes :
 | 3.1 | Eureka, Config Server, API Gateway, OpenFeign | Terminé | `9fa589b` | `docs/resultats_v2/validation_plateforme_passerelle.json` |
 | 3.2 | RabbitMQ : événements asynchrones, retry et DLQ, idempotence | Terminé | `53f561a` | `docs/resultats_v3/validation_plateforme_rabbitmq.json` |
 | 3.3 | Sécurité : Keycloak, OAuth2/OIDC, JWT, rôles | Terminé | `9449395` | `docs/resultats_v3/validation_plateforme_securite.json` |
-| 3.4 | Résilience, observabilité, livraison v2.0 | Terminé (tag `v2.0`) | `__HASH__` | `docs/resultats_v3/validation_plateforme_finale.json` |
+| 3.4 | Résilience, observabilité, livraison v2.0 | Terminé (tag `v2.0`) | `1265ae8` | `docs/resultats_v3/validation_plateforme_finale.json` |
 
 ## 3.1 — Eureka, Config Server, API Gateway, OpenFeign (terminé)
 
